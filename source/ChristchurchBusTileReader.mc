@@ -180,6 +180,11 @@ class ChristchurchBusTileReader {
         NearbyRequestSlots.release();
         failureCode = responseCode;
         var result = resultFor(responseCode, body);
+        if (result != READY) {
+            // Response details are useful in CIQ logs, but must not become
+            // user-facing text: Connect IQ uses negative transport codes.
+            Utils.log("Nearby tile result=" + result + ", response=" + responseCode);
+        }
         if (result == READY) {
             var tile = body as Dictionary;
             var context = tile;
