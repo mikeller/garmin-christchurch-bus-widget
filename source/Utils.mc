@@ -32,14 +32,23 @@ class Utils {
                     return null;
                 }
             }
+            var year = (date.substring(0, 4) as String).toNumber() as Number;
+            var month = (date.substring(5, 7) as String).toNumber() as Number;
+            var day = (date.substring(8, 10) as String).toNumber() as Number;
+            var hour = (date.substring(11, 13) as String).toNumber() as Number;
+            var minute = (date.substring(14, 16) as String).toNumber() as Number;
+            var second = (date.substring(17, 19) as String).toNumber() as Number;
+            if (!validDateTime(year, month, day, hour, minute, second)) {
+                return null;
+            }
 
             var moment = Gregorian.moment({
-                :year => (date.substring(0, 4) as String).toNumber() as Number,
-                :month => (date.substring(5, 7) as String).toNumber() as Number,
-                :day => (date.substring(8, 10) as String).toNumber() as Number,
-                :hour => (date.substring(11, 13) as String).toNumber() as Number,
-                :minute => (date.substring(14, 16) as String).toNumber() as Number,
-                :second => (date.substring(17, 19) as String).toNumber() as Number,
+                :year => year,
+                :month => month,
+                :day => day,
+                :hour => hour,
+                :minute => minute,
+                :second => second,
             });
             var suffix = date.substring(19, date.length()) as String;
 
@@ -79,8 +88,15 @@ class Utils {
                     "0123456789".find(suffix.substring(tz + 5, tz + 6)) == null) {
                     return null;
                 }
-                tzOffset = ((suffix.substring(tz + 1, tz + 3) as String).toNumber() as Number) * Gregorian.SECONDS_PER_HOUR;
-                tzOffset += ((suffix.substring(tz + 4, tz + 6) as String).toNumber() as Number) * Gregorian.SECONDS_PER_MINUTE;
+                var offsetHour = (suffix.substring(tz + 1, tz + 3) as String).toNumber() as Number;
+                var offsetMinute = (suffix.substring(tz + 4, tz + 6) as String).toNumber() as Number;
+                // ISO 8601 offsets extend to 14:00, but not beyond it.
+                if (offsetHour > 14 || offsetMinute > 59 ||
+                    (offsetHour == 14 && offsetMinute != 0)) {
+                    return null;
+                }
+                tzOffset = offsetHour * Gregorian.SECONDS_PER_HOUR;
+                tzOffset += offsetMinute * Gregorian.SECONDS_PER_MINUTE;
 
                 var sign = suffix.substring(tz, tz + 1);
                 if ("+".equals(sign)) {
@@ -97,6 +113,20 @@ class Utils {
             // abort an onUpdate callback on a constrained watch.
             return null;
         }
+    }
+
+    private static function validDateTime(year as Number, month as Number, day as Number,
+                                          hour as Number, minute as Number,
+                                          second as Number) as Boolean {
+        if (year < 1 || month < 1 || month > 12 || day < 1 ||
+            hour > 23 || minute > 59 || second > 59) {
+            return false;
+        }
+        var days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        if (month == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))) {
+            return day <= 29;
+        }
+        return day <= days[month - 1];
     }
 
     // Unfortunately this is not the inverse of parseIsoDate, as Moment does not keep track of the timezone
