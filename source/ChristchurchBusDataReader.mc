@@ -89,7 +89,16 @@ class ChristchurchBusDataReader {
                 NearbyRequestSlots.release();
                 requestIsRunning[handle] = false;
                 concurrentRequestCount--;
-                throw e;
+                // Request creation can fail synchronously on a watch when the
+                // phone link changes. Do not let that escape the timer/input
+                // path and terminate the widget; complete with the normal
+                // stale-data fallback instead.
+                connectionProblem = true;
+                Utils.log("Unable to send request for handle: " + handle);
+                if (!existingConnectionProblem) {
+                    showStaleData(stopId, handle, true, callback);
+                }
+                return true;
             }
 
             Utils.log("Sent request for handle: " + handle + ", " + stopId);
@@ -180,18 +189,26 @@ class ChristchurchBusDataReader {
 
                 var compressedData = compressData(delivery);
 
-                ChristchurchBusDataCache.setCachedData(stopId, compressedData);
+                // Compression only retains fields used by the renderer.
+                // Validate it before it reaches Storage or an onUpdate path:
+                // service responses are external input and malformed nested
+                // data must be treated as a failed request.
+                if (StoredBusData.validDeparture(compressedData)) {
+                    ChristchurchBusDataCache.setCachedData(stopId, compressedData);
 
-                connectionProblem = false;
+                    connectionProblem = false;
 
-                Utils.log("Received data for handle: " + handle + ", " + stopId);
+                    Utils.log("Received data for handle: " + handle + ", " + stopId);
 
-                callback.invoke(compressedData, handle, true, false);
+                    callback.invoke(compressedData, handle, true, false);
 
-                done = true;
-            } catch (exception instanceof UnexpectedTypeException) {
-                Utils.log("Received data format problem for handle: " + handle + ", " + exception.getErrorMessage());
-                exception.printStackTrace();
+                    done = true;
+                }
+            } catch (e) {
+                // A malformed response must not terminate the asynchronous
+                // callback. The stale-data path below provides the normal
+                // fail-safe response without exposing transport diagnostics.
+                Utils.log("Received data format problem for handle: " + handle);
             }
         } else {
             Utils.log("Received data nok for handle: " + handle + ", " + responseCode);

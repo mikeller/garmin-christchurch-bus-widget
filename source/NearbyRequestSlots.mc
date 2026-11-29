@@ -14,6 +14,11 @@ class NearbyRequestSlots {
     }
 
     static function release() as Void {
-        active--;
+        // A platform callback may arrive after a synchronous request-creation
+        // failure. Never let a duplicate release make the shared limit
+        // negative, otherwise subsequent requests bypass the cap.
+        if (active > 0) {
+            active--;
+        }
     }
 }
