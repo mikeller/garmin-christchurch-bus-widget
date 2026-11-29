@@ -3,6 +3,7 @@
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 sdk="${CONNECT_IQ_SDK:-}"
+expected_sdk_version="Connect IQ Compiler version: 9.3.0"
 simulator_cmd=""
 simulator_port=1234
 startup=40
@@ -50,6 +51,12 @@ bin="$sdk/bin"
 for cmd in monkeyc monkeydo; do
     [[ -x $bin/$cmd ]] || { echo "missing SDK command: $bin/$cmd" >&2; exit 2; }
 done
+version="$("$bin/monkeyc" -v)"
+if [[ $version != "$expected_sdk_version" ]]; then
+    printf 'unsupported Connect IQ SDK at %s: expected "%s", got "%s"\n' \
+        "$sdk" "$expected_sdk_version" "$version" >&2
+    exit 2
+fi
 if [[ -z $simulator_cmd ]]; then simulator_cmd="$bin/simulator"; fi
 if [[ $compile_only == false && ! -x $simulator_cmd ]]; then
     echo "simulator command must be an executable path: $simulator_cmd" >&2; exit 2
@@ -97,7 +104,6 @@ key="$work/key.der"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>"$work/logs/openssl.log" |
     openssl pkcs8 -topk8 -nocrypt -outform DER -out "$key"
 chmod 600 "$key"
-version="$("$bin/monkeyc" -v)"
 revision="$(git -C "$root" rev-parse --short HEAD)"
 echo "SDK: $sdk ($version); source: $revision (tracked files from this checkout)"
 if [[ -n $output ]]; then

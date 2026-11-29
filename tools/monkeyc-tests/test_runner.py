@@ -70,7 +70,7 @@ class FakeRunnerTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
-        self.write("monkeyc", '#!/bin/sh\nif [ "$1" = -v ]; then echo "Fake SDK"; exit; fi\n'
+        self.write("monkeyc", '#!/bin/sh\nif [ "$1" = -v ]; then echo "Connect IQ Compiler version: 9.3.0"; exit; fi\n'
                    'while [ "$1" != -o ]; do shift; done\nshift\n: > "$1"\n')
         self.write("monkeydo", '#!/bin/sh\nprintf "PASSED (passed=1, failed=0, errors=0)\\n"\n')
         self.write("simulator", '#!/bin/sh\nexit 1\n')
@@ -118,10 +118,19 @@ class FakeRunnerTests(unittest.TestCase):
         self.assertIsNone(server.poll(), "pre-existing listener was stopped")
 
     def test_missing_summary(self):
-        self.write("monkeyc", '#!/bin/sh\nif [ "$1" = -v ]; then echo "Fake SDK"; else exit 1; fi\n')
+        self.write("monkeyc", '#!/bin/sh\nif [ "$1" = -v ]; then echo "Connect IQ Compiler version: 9.3.0"; else exit 1; fi\n')
         result = self.run_runner("--compile-only")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("compile=FAILED", result.stdout)
+
+    def test_wrong_sdk_version_fails_before_staging(self):
+        self.write("monkeyc", '#!/bin/sh\nif [ "$1" = -v ]; then echo "Connect IQ Compiler version: 9.4.0"; exit; fi\n')
+        result = self.run_runner("--compile-only")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('expected "Connect IQ Compiler version: 9.3.0"', result.stderr)
+        self.assertIn('got "Connect IQ Compiler version: 9.4.0"', result.stderr)
+        self.assertFalse(list((self.home / "scratch").rglob("*")),
+                         "version check must precede staging")
 
     def test_launch_error_overrides_pass(self):
         server = subprocess.Popen(["python3", "-c",
