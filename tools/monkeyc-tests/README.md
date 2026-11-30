@@ -1,15 +1,69 @@
-# Local Connect IQ tests (Linux)
+# Local Connect IQ build and tests (Linux)
 
-Run these commands on a workstation with the locally installed Connect IQ SDK.
-This is not hosted CI and does not install or redistribute an SDK or device
-definitions.
-Requirements: installed Garmin Connect IQ SDK and official device files in
-`~/.Garmin/ConnectIQ/Devices`, Bash, Git, Python 3, OpenSSL, `timeout`,
-`flock`, `nc`, and a working simulator display and libraries. The runner
-preflights **all** device-qualified lines in the checkout's `monkey.jungle`,
-including devices not selected on the command line. There are no credentials:
-the staged SubscriptionKey is empty and successful Metro requests are not
-required for the pure unit tests.
+## Bootstrap a clean machine
+
+The supported pragmatic baseline is the Garmin Linux SDK distribution
+`connectiq-sdk-lin-9.3.0-2026-10-20-95888f262`. Its compiler must report
+exactly `Connect IQ Compiler version: 9.3.0`. This is a working-build
+compatibility baseline, not a claim of a reproducible build from arbitrary
+SDK 9.3.0 releases.
+
+1. Install that exact SDK distribution and its official device definitions
+   using Garmin's Connect IQ developer download under its licence. Install them
+   in the normal per-user location:
+   `~/.Garmin/ConnectIQ/Sdks/connectiq-sdk-lin-9.3.0-2026-10-20-95888f262`
+   and `~/.Garmin/ConnectIQ/Devices`. Do not create device definitions by
+   copying them from another checkout.
+2. From the repository checkout, install Ubuntu command-line prerequisites and
+   validate the complete compile-only baseline:
+
+   ```sh
+   bash tools/monkeyc-tests/bootstrap.sh --install-ubuntu-packages
+   ```
+
+   The optional package installation is the only network or privileged action.
+   It uses `sudo apt-get` interactively and installs only `git`, `python3`,
+   `openssl`, `coreutils`, `util-linux`, and `netcat-openbsd`. Without that
+   option, the script fails with the exact manual `apt-get` command instead.
+   The script does not download, install, update, or modify the SDK or device
+   definitions.
+
+   For a non-standard SDK location, pass `--sdk /path/to/sdk`. The resolved
+   directory must still have the exact distribution name above and its
+   `monkeyc -v` output must match exactly. This prevents silently compiling
+   with a different SDK.
+
+The bootstrap runs the existing `run.sh --compile-only` suite. It confirms the
+device definitions needed by all `monkey.jungle` qualifiers and compiles the
+four established targets. It makes no simulator launch, outbound application
+request, or device write.
+
+### Local beta inputs
+
+`manifest_beta.xml` is tracked and contains the beta app identity. The only
+untracked local input needed to compile a normal or beta build is
+`resources/strings/secrets.xml`. It contains the Metro subscription key in a
+maintainer setup, but it is ignored and must never be committed or copied into
+another environment. For an offline build with no live departures, create a
+restricted, empty file from the tracked template:
+
+```sh
+bash tools/monkeyc-tests/bootstrap.sh --provision-empty-secrets
+```
+
+The command creates it only when absent, mode `0600`, and never reads or
+overwrites an existing local file. The test runner is safer still: it stages
+tracked sources into a temporary directory, excludes the local file before
+copying, and writes an empty value from the template. A Metro key is not
+required for compile-only or unit tests.
+
+## Compile-only tests
+
+Run these commands on a workstation with the installed baseline above.
+Requirements: Bash, Git, Python 3, OpenSSL, `timeout`, `flock`, `nc`, and
+official device files in `~/.Garmin/ConnectIQ/Devices`. The runner preflights
+**all** device-qualified lines in the checkout's `monkey.jungle`, including
+devices not selected on the command line.
 
 ```sh
 python3 -m unittest discover -s tools/monkeyc-tests -v
@@ -62,6 +116,21 @@ for fake-runner tests; normal `monkeydo` uses the SDK's own port.
 The simulator is optional for this smoke test. If its GUI cannot run on the
 local workstation, use `--compile-only`; no container, host-policy or SDK
 installation changes are required.
+
+## Simulator and host ABI limits
+
+Runtime simulator testing needs a graphical host whose display and native
+library ABI are compatible with the Garmin simulator. `run.sh` starts the
+installed simulator only when `DISPLAY` is available, or reuses a local
+listener at `127.0.0.1:1234`. A GUI launch or ABI/library failure is not fixed
+by this repository. On a headless, incompatible, or container host, use
+`--compile-only`; that is build coverage, not runtime coverage.
+
+Do not solve simulator GUI access by mounting a whole home directory, the host
+X11 socket, or mutable host configuration into a container. Those mounts
+weaken host isolation and are not part of this supported setup. Run simulator
+tests directly on a suitable desktop host instead. No simulator outcome
+establishes physical-device behaviour.
 
 ## Separate Descent Mk1 physical smoke check (human only)
 
