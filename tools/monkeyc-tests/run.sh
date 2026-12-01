@@ -82,7 +82,7 @@ for device in "${devices[@]}"; do
         echo "device $device not listed in manifest.xml" >&2; exit 2;
     }
 done
-lock="${TMPDIR:-/tmp}/connectiq-monkeyc-tests-$(id -u).lock"
+lock="/tmp/connectiq-monkeyc-tests-$(id -u).lock"
 exec 9>"$lock"
 flock -n 9 || { echo "another simulator-test run holds $lock" >&2; exit 2; }
 work="$(mktemp -d)"

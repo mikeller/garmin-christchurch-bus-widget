@@ -3,10 +3,12 @@
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 import socket
+import fcntl
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("parser", HERE / "parse.py")
@@ -50,6 +52,33 @@ class StageTests(unittest.TestCase):
             self.assertNotIn("fixture-only-private-value",
                              (dest / "resources/strings/secrets.xml").read_text())
             self.assertEqual(source.read_text(), "fixture-only-private-value")
+
+    def test_rejects_symlinked_parent_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            dest = Path(tmp) / "stage"
+            outside = Path(tmp) / "outside"
+            (root / "docs").mkdir(parents=True)
+            (root / "resources/strings").mkdir(parents=True)
+            (root / "docs/private.txt").write_text("tracked source")
+            (root / "resources/strings/secrets.xml.template").write_text(
+                '<strings><string id="SubscriptionKey"></string></strings>')
+            outside.mkdir()
+            (outside / "private.txt").write_text("outside checkout")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            shutil.rmtree(root / "docs")
+            (root / "docs").symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "refusing symlink"):
+                stager.stage(root, dest)
+
+    def test_rejects_nonempty_secret_template(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            template = Path(tmp) / "secrets.xml.template"
+            template.write_text(
+                '<strings><string id="SubscriptionKey">not-empty</string></strings>')
+            with self.assertRaisesRegex(ValueError, "empty SubscriptionKey"):
+                stager.validate_template(template)
 
 
 class FakeRunnerTests(unittest.TestCase):
@@ -131,6 +160,14 @@ class FakeRunnerTests(unittest.TestCase):
         self.assertIn('got "Connect IQ Compiler version: 9.4.0"', result.stderr)
         self.assertFalse(list((self.home / "scratch").rglob("*")),
                          "version check must precede staging")
+
+    def test_lock_is_independent_of_tmpdir(self):
+        lock = Path("/tmp") / f"connectiq-monkeyc-tests-{os.getuid()}.lock"
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.run_runner("--compile-only")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("another simulator-test run holds", result.stderr)
 
     def test_launch_error_overrides_pass(self):
         server = subprocess.Popen(["python3", "-c",

@@ -40,7 +40,7 @@ while (($#)); do
 done
 
 missing=()
-for command in bash git python3 openssl timeout flock nc; do
+for command in bash git python3 openssl timeout flock nc java shellcheck; do
     command -v "$command" >/dev/null || missing+=("$command")
 done
 
@@ -49,26 +49,26 @@ if ((${#missing[@]})) && [[ $install_packages == true ]]; then
         echo "cannot install prerequisites automatically: apt-get is unavailable" >&2
         exit 2
     }
-    echo "Installing Ubuntu packages: git python3 openssl coreutils util-linux netcat-openbsd"
+    echo "Installing Ubuntu packages: git python3 openssl coreutils util-linux netcat-openbsd default-jre-headless shellcheck"
     if (( EUID == 0 )); then
         apt-get update
-        apt-get install --yes git python3 openssl coreutils util-linux netcat-openbsd
+        apt-get install --yes git python3 openssl coreutils util-linux netcat-openbsd default-jre-headless shellcheck
     else
         command -v sudo >/dev/null || {
             echo "sudo is required for --install-ubuntu-packages" >&2
             exit 2
         }
         sudo apt-get update
-        sudo apt-get install --yes git python3 openssl coreutils util-linux netcat-openbsd
+        sudo apt-get install --yes git python3 openssl coreutils util-linux netcat-openbsd default-jre-headless shellcheck
     fi
     missing=()
-    for command in bash git python3 openssl timeout flock nc; do
+    for command in bash git python3 openssl timeout flock nc java shellcheck; do
         command -v "$command" >/dev/null || missing+=("$command")
     done
 fi
 if ((${#missing[@]})); then
     printf 'missing prerequisites: %s\n' "${missing[*]}" >&2
-    echo "On Ubuntu: sudo apt-get update && sudo apt-get install git python3 openssl coreutils util-linux netcat-openbsd" >&2
+    echo "On Ubuntu: sudo apt-get update && sudo apt-get install git python3 openssl coreutils util-linux netcat-openbsd default-jre-headless shellcheck" >&2
     echo "Or rerun with --install-ubuntu-packages." >&2
     exit 2
 fi
@@ -102,6 +102,8 @@ if [[ $provision_empty_secrets == true ]]; then
     if [[ -e $local_secret ]]; then
         echo "Local secrets.xml already exists; leaving it unchanged."
     else
+        python3 "$root/tools/monkeyc-tests/stage.py" --validate-template \
+            "$root/resources/strings/secrets.xml.template"
         install -m 600 "$root/resources/strings/secrets.xml.template" "$local_secret"
         echo "Created an ignored empty local SubscriptionKey file for offline/beta builds."
     fi

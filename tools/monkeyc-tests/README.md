@@ -23,8 +23,9 @@ SDK 9.3.0 releases.
 
    The optional package installation is the only network or privileged action.
    It uses `sudo apt-get` interactively and installs only `git`, `python3`,
-   `openssl`, `coreutils`, `util-linux`, and `netcat-openbsd`. Without that
-   option, the script fails with the exact manual `apt-get` command instead.
+   `openssl`, `coreutils`, `util-linux`, `netcat-openbsd`,
+   `default-jre-headless`, and `shellcheck`. Without that option, the script
+   fails with the exact manual `apt-get` command instead.
    The script does not download, install, update, or modify the SDK or device
    definitions.
 
@@ -60,8 +61,9 @@ required for compile-only or unit tests.
 ## Compile-only tests
 
 Run these commands on a workstation with the installed baseline above.
-Requirements: Bash, Git, Python 3, OpenSSL, `timeout`, `flock`, `nc`, and
-official device files in `~/.Garmin/ConnectIQ/Devices`. The runner preflights
+Requirements: Bash, Git, Python 3, OpenSSL, Java 11 or later, `timeout`,
+`flock`, `nc`, `shellcheck`, and official device files in
+`~/.Garmin/ConnectIQ/Devices`. The runner preflights
 **all** device-qualified lines in the checkout's `monkey.jungle`, including
 devices not selected on the command line.
 
