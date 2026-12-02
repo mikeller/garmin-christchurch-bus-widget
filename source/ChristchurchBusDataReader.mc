@@ -1,6 +1,5 @@
 import Toybox.Lang;
 import Toybox.Application;
-import Toybox.System;
 import Toybox.Communications;
 
 class ChristchurchBusDataReader {
@@ -77,41 +76,35 @@ class ChristchurchBusDataReader {
             },
         };
 
-        if (System.getDeviceSettings().connectionAvailable) {
-            if (!NearbyRequestSlots.acquire()) {
-                concurrentRequestCount--;
-                return false;
-            }
-            requestIsRunning[handle] = true;
-            try {
-                Communications.makeWebRequest(baseUrl + DATA_PATH, params, options, method(:onReceiveData));
-            } catch (e) {
-                NearbyRequestSlots.release();
-                requestIsRunning[handle] = false;
-                concurrentRequestCount--;
-                // Request creation can fail synchronously on a watch when the
-                // phone link changes. Do not let that escape the timer/input
-                // path and terminate the widget; complete with the normal
-                // stale-data fallback instead.
-                connectionProblem = true;
-                Utils.log("Unable to send request for handle: " + handle);
-                if (!existingConnectionProblem) {
-                    showStaleData(stopId, handle, true, callback);
-                }
-                return true;
-            }
-
-            Utils.log("Sent request for handle: " + handle + ", " + stopId);
-        } else {
-            connectionProblem = true;
-
-            showStaleData(stopId, handle, true, callback);
-
-            Utils.log("No connection for request: handle: " + handle + ", " + stopId);
-
+        if (!NearbyRequestSlots.acquire()) {
             concurrentRequestCount--;
+            return false;
+        }
+        requestIsRunning[handle] = true;
+        try {
+            // connectionAvailable is only a snapshot and can be false while
+            // the platform can still establish the request transport. Let
+            // makeWebRequest determine availability and report its result in
+            // the callback, rather than turning that stale preflight state
+            // into a permanent user-facing network failure.
+            Communications.makeWebRequest(baseUrl + DATA_PATH, params, options, method(:onReceiveData));
+        } catch (e) {
+            NearbyRequestSlots.release();
+            requestIsRunning[handle] = false;
+            concurrentRequestCount--;
+            // Request creation can fail synchronously on a watch when the
+            // phone link changes. Do not let that escape the timer/input
+            // path and terminate the widget; complete with the normal
+            // stale-data fallback instead.
+            connectionProblem = true;
+            Utils.log("Unable to send request for handle: " + handle);
+            if (!existingConnectionProblem) {
+                showStaleData(stopId, handle, true, callback);
+            }
+            return true;
         }
 
+        Utils.log("Sent request for handle: " + handle + ", " + stopId);
         return true;
     }
 
