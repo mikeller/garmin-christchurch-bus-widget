@@ -3,7 +3,6 @@
 import importlib.util
 import os
 from pathlib import Path
-<<<<<<< HEAD
 import re
 import shutil
 import subprocess
