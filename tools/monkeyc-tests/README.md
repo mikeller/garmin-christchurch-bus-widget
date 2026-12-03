@@ -177,7 +177,10 @@ bash tools/package-beta.sh \
 ```
 
 The secret file has the same `<strings><string id="SubscriptionKey">…` shape
-as `resources/strings/secrets.xml.template`. The script accepts `--sdk` or
+as `resources/strings/secrets.xml.template`, but the key must be filled in:
+the script refuses an empty, blank or padded `SubscriptionKey`, because the
+service answers every request from such a build with HTTP 401 (the widget then
+shows "Access denied!"). The script accepts `--sdk` or
 `CONNECT_IQ_SDK` when the established SDK path is not suitable. It copies only
 tracked working-tree files plus the supplied secret into a private temporary
 directory, changes the manifest there, and requires output outside the

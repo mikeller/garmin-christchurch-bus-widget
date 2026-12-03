@@ -39,6 +39,21 @@ done
 [[ -r $key ]] || { echo 'developer key is not readable' >&2; exit 2; }
 [[ -r $secret ]] || { echo 'SubscriptionKey resource is not readable' >&2; exit 2; }
 [[ -n $output ]] || { usage >&2; exit 2; }
+# The empty template compiles, but every request is then rejected with HTTP
+# 401. Refuse it here instead of producing a beta that cannot load departures.
+# The value is checked, never printed.
+python3 - "$secret" <<'PY' || { echo 'SubscriptionKey in the secret file is missing or empty; fill it in and retry' >&2; exit 2; }
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except (OSError, ET.ParseError):
+    sys.exit(1)
+values = [e.text or "" for e in root.iter("string") if e.get("id") == "SubscriptionKey"]
+if len(values) != 1 or not values[0].strip() or values[0] != values[0].strip():
+    sys.exit(1)
+PY
 output=$(realpath -m -- "$output")
 case $output in "$repo"/*) echo 'output must be outside the checkout' >&2; exit 2;; esac
 
