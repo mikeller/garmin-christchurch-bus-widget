@@ -40,7 +40,7 @@ class ChristchurchBusDataReader {
 
         var cache = bypassCache ? null : ChristchurchBusDataCache.tryGetCachedData(stopId, false);
         if (cache != null) {
-            callback.invoke(cache as Dictionary<String, String or Array>, handle, true, false);
+            invokeCallback(cache as Dictionary<String, String or Array>, handle, true, false, callback);
 
             concurrentRequestCount--;
             return true;
@@ -89,7 +89,16 @@ class ChristchurchBusDataReader {
                 NearbyRequestSlots.release();
                 requestIsRunning[handle] = false;
                 concurrentRequestCount--;
-                throw e;
+                // Request creation can fail synchronously on a watch when the
+                // phone link changes. Do not let that escape the timer/input
+                // path and terminate the widget; complete with the normal
+                // stale-data fallback instead.
+                connectionProblem = true;
+                Utils.log("Unable to send request for handle: " + handle);
+                if (!existingConnectionProblem) {
+                    showStaleData(stopId, handle, true, callback);
+                }
+                return true;
             }
 
             Utils.log("Sent request for handle: " + handle + ", " + stopId);
@@ -180,18 +189,24 @@ class ChristchurchBusDataReader {
 
                 var compressedData = compressData(delivery);
 
-                ChristchurchBusDataCache.setCachedData(stopId, compressedData);
+                // Compression only retains fields used by the renderer.
+                // Validate it before it reaches Storage or an onUpdate path:
+                // service responses are external input and malformed nested
+                // data must be treated as a failed request.
+                if (StoredBusData.validDeparture(compressedData)) {
+                    ChristchurchBusDataCache.setCachedData(stopId, compressedData);
 
-                connectionProblem = false;
+                    connectionProblem = false;
 
-                Utils.log("Received data for handle: " + handle + ", " + stopId);
+                    Utils.log("Received data for handle: " + handle + ", " + stopId);
 
-                callback.invoke(compressedData, handle, true, false);
-
-                done = true;
-            } catch (exception instanceof UnexpectedTypeException) {
-                Utils.log("Received data format problem for handle: " + handle + ", " + exception.getErrorMessage());
-                exception.printStackTrace();
+                    done = invokeCallback(compressedData, handle, true, false, callback);
+                }
+            } catch (e) {
+                // A malformed response must not terminate the asynchronous
+                // callback. The stale-data path below provides the normal
+                // fail-safe response without exposing transport diagnostics.
+                Utils.log("Received data format problem for handle: " + handle);
             }
         } else {
             Utils.log("Received data nok for handle: " + handle + ", " + responseCode);
@@ -212,6 +227,20 @@ class ChristchurchBusDataReader {
 
     private function showStaleData(stopId as Number, handle as Number, requestIsCompleted as Boolean, callback as Method(data as Dictionary<String, String or Array>?, handle as Number, requestIsCompleted as Boolean, dataIsStale as Boolean) as Void) as Void {
         var cache = ChristchurchBusDataCache.tryGetCachedData(stopId, true);
-        callback.invoke(cache, handle, requestIsCompleted, true);
+        invokeCallback(cache, handle, requestIsCompleted, true, callback);
+    }
+
+    // A callback can synchronously switch views and schedule a refresh. On the
+    // Descent Mk1 this path has thrown after a response before the first
+    // departure page was rendered. Do not let a callback failure escape the
+    // communications or startup path and terminate the widget.
+    private function invokeCallback(data as Dictionary<String, String or Array>?, handle as Number, requestIsCompleted as Boolean, dataIsStale as Boolean, callback as Method(data as Dictionary<String, String or Array>?, handle as Number, requestIsCompleted as Boolean, dataIsStale as Boolean) as Void) as Boolean {
+        try {
+            callback.invoke(data, handle, requestIsCompleted, dataIsStale);
+            return true;
+        } catch (e) {
+            Utils.log("Unable to display data for handle: " + handle);
+            return false;
+        }
     }
 }
