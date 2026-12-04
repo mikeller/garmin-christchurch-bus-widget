@@ -177,6 +177,7 @@ class ChristchurchBusDataReader {
         var stopId = context["stopId"] as Number;
 
         var done = false;
+        var payloadAccepted = false;
         if (responseCode >= 200 && responseCode < 300 && data != null) {
             try {
                 var deliveries = ((data["Siri"] as Dictionary<String, Dictionary>)["ServiceDelivery"] as Dictionary<String, String or Dictionary or Array>)["StopMonitoringDelivery"] as Array<Dictionary>;
@@ -197,6 +198,7 @@ class ChristchurchBusDataReader {
                     ChristchurchBusDataCache.setCachedData(stopId, compressedData);
 
                     connectionProblem = false;
+                    payloadAccepted = true;
 
                     Utils.log("Received data for handle: " + handle + ", " + stopId);
 
@@ -204,7 +206,7 @@ class ChristchurchBusDataReader {
                 }
             } catch (e) {
                 // A malformed response must not terminate the asynchronous
-                // callback. The stale-data path below provides the normal
+                // callback. The failure path below provides the normal
                 // fail-safe response without exposing transport diagnostics.
                 Utils.log("Received data format problem for handle: " + handle);
             }
@@ -213,10 +215,18 @@ class ChristchurchBusDataReader {
         }
 
         if (!done) {
-            connectionProblem = true;
+            if (payloadAccepted || DepartureFailure.isConnection(responseCode)) {
+                connectionProblem = true;
 
-            if (!(context["existingConnectionProblem"] as Boolean)) {
-                showStaleData(stopId, handle, true, callback);
+                if (!(context["existingConnectionProblem"] as Boolean)) {
+                    showStaleData(stopId, handle, true, callback);
+                }
+            } else {
+                // The service answered (HTTP status or an unusable body), so
+                // the link works. Report a service problem, not a network
+                // problem, and do not make the next request look offline.
+                connectionProblem = false;
+                showServiceFailure(stopId, handle, responseCode, callback);
             }
         }
 
@@ -228,6 +238,17 @@ class ChristchurchBusDataReader {
     private function showStaleData(stopId as Number, handle as Number, requestIsCompleted as Boolean, callback as Method(data as Dictionary<String, String or Array>?, handle as Number, requestIsCompleted as Boolean, dataIsStale as Boolean) as Void) as Void {
         var cache = ChristchurchBusDataCache.tryGetCachedData(stopId, true);
         invokeCallback(cache, handle, requestIsCompleted, true, callback);
+    }
+
+    // Retained departures are still the most useful answer, marked stale.
+    // Without any, show a plain service message rather than the offline icon.
+    private function showServiceFailure(stopId as Number, handle as Number, responseCode as Number, callback as Method(data as Dictionary<String, String or Array>?, handle as Number, requestIsCompleted as Boolean, dataIsStale as Boolean) as Void) as Void {
+        var cache = ChristchurchBusDataCache.tryGetCachedData(stopId, true);
+        if (cache != null) {
+            invokeCallback(cache, handle, true, true, callback);
+        } else {
+            invokeCallback(DepartureFailure.errorData(responseCode), handle, true, false, callback);
+        }
     }
 
     // A callback can synchronously switch views and schedule a refresh. On the

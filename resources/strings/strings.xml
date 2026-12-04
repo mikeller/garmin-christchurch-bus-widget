@@ -36,4 +36,6 @@
     <string id="NoInformation" scope="glance">Loading departures...</string>
 
     <string id="UnknownError" scope="glance">Unknown error!</string>
+    <string id="ServiceError">Service error!</string>
+    <string id="AccessDenied">Access denied!</string>
 </strings>
