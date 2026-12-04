@@ -45,8 +45,30 @@ class ChristchurchBusDataCache {
 
         // Departures are already on their way to the view; a cache that
         // cannot be written must not turn them into a failed request.
-        if (!SafeStorage.set(stopId, data as Dictionary<PropertyKeyType, PropertyValueType>)) {
+        if (SafeStorage.set(stopId, data as Dictionary<PropertyKeyType, PropertyValueType>)) {
+            trackCachedStop(stopId);
+        } else {
             Utils.log("Cache update failed: " + stopId);
+        }
+    }
+
+    // Departure records are kept for offline use but must not accumulate for
+    // every stop ever shown: that filled the object store and made the next
+    // write fail. Keep only the most recently written stops.
+    private static function trackCachedStop(stopId as Number) as Void {
+        try {
+            var update = DepartureCacheIndex.update(
+                Storage.getValue(DepartureCacheIndex.KEY), stopId, DepartureCacheIndex.LIMIT);
+            var evicted = update["evicted"] as Array<Number>;
+            for (var i = 0; i < evicted.size(); i++) {
+                Storage.deleteValue(evicted[i]);
+            }
+            if (update["changed"] as Boolean) {
+                SafeStorage.set(DepartureCacheIndex.KEY,
+                    update["keys"] as Array<Number> as Storage.ValueType);
+            }
+        } catch (e) {
+            // Tracking is an optimisation; the record itself is stored.
         }
     }
 
