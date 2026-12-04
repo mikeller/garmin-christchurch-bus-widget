@@ -82,6 +82,57 @@ class StageTests(unittest.TestCase):
                 stager.validate_template(template)
 
 
+class PackageBetaTests(unittest.TestCase):
+    """The beta packager must refuse a credential that cannot reach the API."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+        self.sdk = self.home / "sdk"
+        (self.sdk / "bin").mkdir(parents=True)
+        compiler = self.sdk / "bin/monkeyc"
+        compiler.write_text(
+            '#!/usr/bin/env bash\n'
+            'while (($#)); do [[ $1 == -o ]] && out=$2; shift; done\n'
+            'grep -q "SubscriptionKey" resources/strings/secrets.xml || exit 3\n'
+            'cp resources/strings/secrets.xml "$out"\n')
+        compiler.chmod(0o755)
+        (self.home / "dev.key").write_text("fixture-only-key")
+
+    def package(self, secret_text):
+        secret = self.home / "secrets.xml"
+        secret.write_text(secret_text)
+        output = self.home / "out/beta.iq"
+        result = subprocess.run(
+            ["bash", str(HERE.parent / "package-beta.sh"), "--sdk", str(self.sdk),
+             "--key", str(self.home / "dev.key"), "--secret", str(secret),
+             "--output", str(output)],
+            capture_output=True, text=True)
+        return result, output
+
+    def test_rejects_empty_or_unusable_secret(self):
+        for text in ('<strings><string id="SubscriptionKey"></string></strings>',
+                     '<strings><string id="SubscriptionKey">  </string></strings>',
+                     '<strings><string id="SubscriptionKey"> padded </string></strings>',
+                     '<strings><string id="Other">value</string></strings>',
+                     '<strings><string id="SubscriptionKey">a</string>'
+                     '<string id="SubscriptionKey">b</string></strings>',
+                     'not xml'):
+            with self.subTest(text=text):
+                result, output = self.package(text)
+                self.assertEqual(2, result.returncode)
+                self.assertIn("missing or empty", result.stderr)
+                self.assertFalse(output.exists())
+
+    def test_accepts_a_key_without_logging_it(self):
+        result, output = self.package(
+            '<strings><string id="SubscriptionKey">fixture-only-value</string></strings>')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(output.exists())
+        self.assertNotIn("fixture-only-value", result.stdout + result.stderr)
+
+
 class FakeRunnerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
