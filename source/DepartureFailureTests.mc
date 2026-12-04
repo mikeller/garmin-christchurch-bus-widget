@@ -149,3 +149,24 @@ function testValidResponseIsFresh(logger as Logger) as Boolean {
     Test.assertEqualMessage("No trips on stop.", probe.description(), "payload");
     return true;
 }
+
+(:test)
+function testResponseCallbackAcceptsTheTwoArgumentFailureCall(logger as Logger) as Boolean {
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    var probe = new DepartureReaderProbe();
+    var request = new DepartureRequest(new ChristchurchBusDataReader(), {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+        "existingConnectionProblem" => false,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    // On a system-level failure (no phone connection) the platform invokes
+    // the response callback with exactly these two arguments, whatever the
+    // request options were. A callback needing a third raises "Not Enough
+    // Arguments" there.
+    request.method(:onReceive).invoke(-104, null);
+    Test.assertEqualMessage(1, probe.calls, "one callback");
+    Test.assertMessage(probe.data == null, "no data");
+    Test.assertMessage(probe.stale, "offline icon");
+    return true;
+}
