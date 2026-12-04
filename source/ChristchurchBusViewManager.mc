@@ -607,8 +607,7 @@ class ChristchurchBusViewManager {
             } else {
                 slotState = NearbyPageOrder.UNAVAILABLE;
                 slotCode = tileReader.getFailureCode();
-                slotReason = NearbyUnavailableReason.forTile(slotCode,
-                    false);
+                slotReason = NearbyUnavailableReason.forTile(slotCode);
             }
             tileRetryAt = Time.now().value() + 30;
             rebuildPages();
@@ -1021,11 +1020,11 @@ class ChristchurchBusViewManager {
             slotState == NearbyPageOrder.WAITING_TILE ? Rez.Strings.LoadingNearbyStops :
             slotState == NearbyPageOrder.EMPTY ? Rez.Strings.NoStopsNearby : Rez.Strings.NearbyUnavailable;
         var hint = slotState == NearbyPageOrder.UNAVAILABLE ?
-            NearbyUnavailableReason.hint(slotReason, slotCode) :
+            NearbyUnavailableReason.hint(slotReason) :
             slotState == NearbyPageOrder.LOCATING ?
                 WatchUi.loadResource(Rez.Strings.NearbyWaitingHint) as String :
             slotState == NearbyPageOrder.EMPTY && slotCode == -400 ?
-                NearbyUnavailableReason.hint(NearbyUnavailableReason.TILE_CODE, slotCode) : null;
+                NearbyUnavailableReason.hint(NearbyUnavailableReason.OUTSIDE_COVERAGE) : null;
         var status = new NearbyStatusView(WatchUi.loadResource(title) as String, hint);
         status.setStaleNearbyPosition(stalePosition());
         status.setFixSource(nearbyLocation);

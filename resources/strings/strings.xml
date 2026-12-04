@@ -23,11 +23,11 @@
     <string id="NoStopsNearby">No stops nearby</string>
     <string id="StopCodeFallback" scope="glance">Stop $1$</string>
     <string id="NearbyLocationHint">Check location; reopen outdoors</string>
-    <string id="NearbyTileHint">Check connection; retry</string>
     <string id="NearbyNoFixHint">Location: no fix</string>
     <string id="NearbyLocationErrorHint">Location: perm?</string>
-    <string id="NearbyBadTileHint">Tile: bad data</string>
-    <string id="NearbyTileCodeHint">Tile: </string>
+    <string id="NearbyOutsideCoverageHint">Outside Christchurch coverage</string>
+    <string id="NearbyNetworkHint">Check phone connection; retry</string>
+    <string id="NearbyServiceHint">Service temporarily unavailable; retry</string>
     <string id="ConfigureStopsHint">Configure stops in settings</string>
 
     <string id="NoStops" scope="glance">No stops!</string>
