@@ -43,7 +43,11 @@ class ChristchurchBusDataCache {
         var expiresString = data["ValidUntil"] as String?;
         Utils.log("Cache update (expiry: " + expiresString + "): " + stopId);
 
-        Storage.setValue(stopId, data as Dictionary<PropertyKeyType, PropertyValueType>);
+        // Departures are already on their way to the view; a cache that
+        // cannot be written must not turn them into a failed request.
+        if (!SafeStorage.set(stopId, data as Dictionary<PropertyKeyType, PropertyValueType>)) {
+            Utils.log("Cache update failed: " + stopId);
+        }
     }
 
     static function setLastStop(stopId as Number, firstStopId as Number) as Void {
@@ -55,7 +59,7 @@ class ChristchurchBusDataCache {
                     "stopId" => stopId,
                     "resetTime" => resetTime.value(),
                 };
-                Storage.setValue(Constants.LAST_STOP_INDEX_NAME, lastStopValue as PropertyValueType);
+                SafeStorage.set(Constants.LAST_STOP_INDEX_NAME, lastStopValue as PropertyValueType);
 
                 Utils.log("Updating last stop: " + stopId + ", expires " + Utils.dateToIsoString(resetTime));
 
@@ -64,7 +68,7 @@ class ChristchurchBusDataCache {
                 var lastStopValue = {
                     "stopId" => stopId,
                 };
-                Storage.setValue(Constants.LAST_STOP_INDEX_NAME, lastStopValue as PropertyValueType);
+                SafeStorage.set(Constants.LAST_STOP_INDEX_NAME, lastStopValue as PropertyValueType);
 
                 Utils.log("Updating last stop: " + stopId + ", never expires");
 
@@ -125,7 +129,12 @@ class ChristchurchBusDataCache {
                         stopId = favourites[oldIndex]["stopId"] as Number;
                         lastStopValue["stopId"] = stopId;
                         lastStopValue.remove("stopIndex");
-                        Storage.setValue(Constants.LAST_STOP_INDEX_NAME, lastStopValue as PropertyValueType);
+                        try {
+                            Storage.setValue(Constants.LAST_STOP_INDEX_NAME, lastStopValue as PropertyValueType);
+                        } catch (e) {
+                            // Keep this glance-scope path free of other
+                            // classes; a full store only repeats the migration.
+                        }
                     } else {
                         Storage.deleteValue(Constants.LAST_STOP_INDEX_NAME);
                     }
