@@ -19,12 +19,12 @@ class ChristchurchBusViewManager {
     private var currentStopIndex as Number = 0;
     private var savedStopId as Number?;
     private var initialPagesBuilt as Boolean = false;
-    private var retainedNearby as Number?;
     private var lastRequestAt as Dictionary<Number, Number> = {} as Dictionary<Number, Number>;
     private var updateFailed as Dictionary<Number, Boolean> = {} as Dictionary<Number, Boolean>;
     private var requestsThisCycle as Number = 0;
     private var cycleStartedAt as Number = -1;
     private var started as Boolean = false;
+    private var visible as Boolean = true;
     private var nearbyLocation as NearbyLocation?;
     (:nearby) private var tileReader as ChristchurchBusTileReader = new ChristchurchBusTileReader();
     (:nearby) private var nearbyEntries as Array = [] as Array;
@@ -63,9 +63,9 @@ class ChristchurchBusViewManager {
     private var refreshTimer as Timer.Timer = new Timer.Timer();
     private var delayedRefreshRequested as Boolean = false;
     private var displayRevision as Number = 0;
+    private var navigationPending as Boolean = false;
     (:nearby) private var titleStopId as Number?;
     (:nearby) private var titleRows as Array?;
-    (:debug, :nearby) private var benchRetain as Boolean = false;
 
     (:debug, :nearby)
     function benchSetup(favs as Array<Dictionary>, loc as NearbyLocation) as Void {
@@ -134,12 +134,13 @@ class ChristchurchBusViewManager {
     }
 
     (:debug, :nearby)
-    function benchEnableRetention() as Void { benchRetain = true; }
+    function benchHideCurrentView() as Void { viewHidden(currentView); }
 
     (:debug, :nearby)
-    private function benchRetaining() as Boolean { return benchRetain; }
-    (:release, :nearby)
-    private function benchRetaining() as Boolean { return false; }
+    function benchIsVisible() as Boolean { return visible; }
+
+    (:debug, :nearby)
+    function benchSetStarted() as Void { started = true; }
 
     function initialize(stops as Array<Dictionary>?) {
         if (stops != null) {
@@ -150,7 +151,9 @@ class ChristchurchBusViewManager {
         }
         savedStopId = ChristchurchBusDataCache.getLastFavouriteForWidget(favourites);
         reader = new ChristchurchBusDataReader();
-        behaviourDelegate = new ChristchurchBusBehaviorDelegate(method(:manualRefresh), method(:nextStop));
+        // Nearby Select queues its own refresh; no second callback is needed.
+        // Avoid resolving an otherwise unused method symbol during startup.
+        behaviourDelegate = new ChristchurchBusBehaviorDelegate(null, method(:nextStop));
         currentView = new BaseChristchurchBusView(currentPageTitle, false, null, null);
         if (ChristchurchBusAppProperties.nearbyEnabled()) {
             setNearbyStatus(WatchUi.loadResource(Rez.Strings.Locating) as String);
@@ -185,6 +188,7 @@ class ChristchurchBusViewManager {
     }
 
     function stop() as Void {
+        visible = false;
         retryTimer.stop();
         refreshTimer.stop();
         if (nearbyLocation != null) {
@@ -196,20 +200,33 @@ class ChristchurchBusViewManager {
     function viewHidden(view as WatchUi.View) as Void {
         // Page switches replace currentView before the previous page hides.
         // Only hiding the current page means that the widget left the screen.
+        if (view == currentView) {
+            visible = false;
+            refreshTimer.stop();
+            retryTimer.stop();
+            delayedRefreshRequested = false;
+            retryIndex = -1;
+        }
         if (view == currentView && nearbyLocation != null) {
+            traceLifecycle("hide");
             (nearbyLocation as NearbyLocation).stop();
         }
     }
 
     function viewShown(view as WatchUi.View) as Void {
+        if (view == currentView && !visible) {
+            visible = true;
+            requestDelayedRefresh();
+        }
         if (view == currentView && nearbyLocation != null &&
             (nearbyLocation as NearbyLocation).getState() == NearbyLocation.IDLE) {
+            traceLifecycle("show");
             (nearbyLocation as NearbyLocation).start(method(:onNearbyLocation));
         }
     }
 
     private function switchView() as Void {
-        if (started) {
+        if (started && visible) {
             WatchUi.switchToView(currentView, behaviourDelegate, WatchUi.SLIDE_IMMEDIATE);
         }
     }
@@ -259,17 +276,16 @@ class ChristchurchBusViewManager {
             return;
         }
         var oldIndex = currentStopIndex;
-        var previousPage = pages[oldIndex];
         currentStopIndex = nextPageIndex(currentStopIndex, pages.size());
-        if (retainedNearby != null && pages[oldIndex]["stopId"] == retainedNearby) {
-            var nextPage = pages[currentStopIndex];
-            pages.remove(pages[oldIndex]);
-            currentStopIndex = NearbyPageOrder.preserve(nextPage, pages, 0);
-            retainedNearby = null;
-        }
         logSelectDecision(oldIndex, currentStopIndex, pages.size());
-        ChristchurchBusDataCache.rememberFavouritePage(pages[currentStopIndex], favourites);
-        recheckAfterSelect(previousPage, pages[currentStopIndex]);
+        // Avoid Storage reads, network callbacks and view construction inside
+        // the input callback. Coalesce rapid Select presses on the existing
+        // refresh timer; do not start another timer on older watches.
+        navigationPending = true;
+        refreshTimer.stop();
+        delayedRefreshRequested = false;
+        refreshTimer.start(method(:onDelayedRefresh), 100, false);
+        delayedRefreshRequested = true;
     }
 
     (:nearby)
@@ -363,6 +379,7 @@ class ChristchurchBusViewManager {
     private function logPageDecision() as Void {}
 
     function manualRefresh() as Void {
+        navigationPending = false;
         traceWorkStart();
         var before = displayRevision;
         refreshNearby(true);
@@ -373,6 +390,14 @@ class ChristchurchBusViewManager {
         }
         traceWorkEnd();
     }
+
+    (:debug)
+    private function traceLifecycle(event as String) as Void {
+        System.println("Nearby lifecycle: " + event + " ms=" + System.getTimer());
+    }
+
+    (:release)
+    private function traceLifecycle(event as String) as Void {}
 
     (:nearby)
     private function traceWorkStart() as Void { NearbyWorkBudget.begin(); }
@@ -494,6 +519,9 @@ class ChristchurchBusViewManager {
 
     (:nearby)
     function onNearbyLocation() as Void {
+        if (started && !visible) {
+            return;
+        }
         if (nearbyLocation != null && (nearbyLocation as NearbyLocation).getState() == NearbyLocation.FIX) {
             if (slotState == NearbyPageOrder.LOCATING ||
                 slotState == NearbyPageOrder.UNAVAILABLE ||
@@ -546,6 +574,9 @@ class ChristchurchBusViewManager {
 
     (:nearby)
     function onTile(result as Number, context as Dictionary?, stale as Boolean) as Void {
+        if (started && !visible) {
+            return;
+        }
         NearbyWorkBudget.beginIfIdle();
         NearbyWorkCount.tile();
         var stops = context == null ? null : context["s"] as Array;
@@ -860,21 +891,6 @@ class ChristchurchBusViewManager {
             oldPage = {"stopId" => selected};
         }
         var chosenIndex = NearbyPageOrder.preserve(oldPage, newPages, fallback);
-        if ((started || benchRetaining()) && oldPage != null && oldPage["nearby"] == true) {
-            if (chosenIndex < 0) {
-                // Keep a dropped nearby page visible only until Select.
-                var insertAt = oldIndex < newPages.size() ? oldIndex : newPages.size();
-                newPages.add(oldPage as Dictionary);
-                for (var shift = newPages.size() - 1; shift > insertAt; shift--) { NearbyWorkCount.iteration();
-                    newPages[shift] = newPages[shift - 1];
-                }
-                newPages[insertAt] = oldPage as Dictionary;
-                retainedNearby = oldPage["stopId"] as Number;
-                chosenIndex = insertAt;
-            } else {
-                retainedNearby = null;
-            }
-        }
         pages = newPages;
         currentStopIndex = chosenIndex;
         initialPagesBuilt = true;
@@ -1179,6 +1195,11 @@ class ChristchurchBusViewManager {
 
     function onBusDataReady(data as Dictionary<String, String or Array>?, handle as Number,
                              requestIsCompleted as Boolean, dataIsStale as Boolean) as Void {
+        // A late HTTP callback must not replace a page after Back has hidden
+        // the widget. The platform owns dismissal of its base widget view.
+        if (started && !visible) {
+            return;
+        }
         updateDepartureSelection(data, handle, requestIsCompleted, dataIsStale);
         updateFailed[handle] = NearbyDepartureState.failed(updateFailed[handle] == true,
             requestIsCompleted, dataIsStale, false);
@@ -1236,7 +1257,22 @@ class ChristchurchBusViewManager {
     }
 
     function onDelayedRefresh() as Void {
+        if (started && !visible) {
+            return;
+        }
         delayedRefreshRequested = false;
+        traceLifecycle("refresh");
+        if (navigationPending) {
+            navigationPending = false;
+            if (pages.size() > 0) {
+                ChristchurchBusDataCache.rememberFavouritePage(
+                    pages[currentStopIndex], favourites);
+                displayBusesForCurrentStop();
+                recheckAfterSelect(pages[currentStopIndex], pages[currentStopIndex]);
+            }
+            requestDelayedRefresh();
+            return;
+        }
         if (pages.size() > 0) {
             var id = pages[currentStopIndex]["stopId"] as Number?;
             if (id != null && reader.isRunning(id as Number)) {
