@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -91,8 +92,13 @@ class FakeRunnerTests(unittest.TestCase):
         self.sdk = self.home / "sdk"
         (self.sdk / "bin").mkdir(parents=True)
         devices = self.home / "Devices"
-        for name in ("fenix5", "descentg1", "descentmk343mm", "descentmk351mm",
-                     "epix2", "instinct2", "instinct2s", "instinct2x"):
+        manifest = (HERE.parent.parent / "manifest.xml").read_text()
+        products = re.findall(r'<iq:product id="([^"]+)"', manifest)
+        jungle = (HERE.parent.parent / "monkey.jungle").read_text()
+        qualifiers = re.findall(
+            r"(?m)^([a-zA-Z0-9]+)\.(?:excludeAnnotations|resourcePath)\s*=",
+            jungle)
+        for name in set(products + qualifiers):
             (devices / name).mkdir(parents=True)
         self.env = dict(os.environ, CONNECT_IQ_DEVICES=str(devices),
                         TMPDIR=str(scratch), DISPLAY=":fake")
