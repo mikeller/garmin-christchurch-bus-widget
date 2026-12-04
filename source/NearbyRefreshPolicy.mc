@@ -33,13 +33,13 @@ class NearbyRefreshPolicy {
     }
 
     // Called only when the manager accepts a full nearest-set rebuild.
-    // A forced, stationary rebuild retains observed departure coverage;
-    // movement resets it even when a manual refresh bypassed the rate limit.
-    static function keepDepartureHistory(sameTile as Boolean, lat as Number,
-                                         lon as Number, selectedLat as Number?,
+    // Observed departure coverage describes each stop's own services, not the
+    // user's position, so it survives movement within the loaded tile. Only a
+    // tile change (a new location session) or the first selection starts from
+    // unknown coverage. Unknown, invalid, empty and overflowed responses still
+    // keep every stop visible; movement alone never makes a stop unknown.
+    static function keepDepartureHistory(sameTile as Boolean, selectedLat as Number?,
                                          selectedLon as Number?) as Boolean {
-        return sameTile && selectedLat != null && selectedLon != null &&
-            !NearbyStopMaths.movedMoreThan(lat, lon, selectedLat as Number,
-                selectedLon as Number, MOVING_METRES);
+        return sameTile && selectedLat != null && selectedLon != null;
     }
 }

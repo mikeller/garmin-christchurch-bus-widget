@@ -135,10 +135,11 @@ function testNearbyManagerResponseAndRecheckWiring(logger as Logger) as Boolean 
         "responses accumulate keys once, rather than replaying cache visits");
     location.moveTo(-4349990, 17260000);
     manager.onTile(ChristchurchBusTileReader.READY, tile, false);
-    Test.assertMessage((manager.benchCandidateState(1001) as Array)[2] == null,
-        "movement starts a fresh unknown coverage session");
+    Test.assertEqualMessage(2,
+        ((manager.benchCandidateState(1001) as Array)[2] as Array).size(),
+        "observed keys describe the stop and survive movement in the tile");
     Test.assertMessage(!manager.benchIsDropped(1001),
-        "no old key can suppress a stop after movement");
+        "the restored stop stays visible after movement");
     var oversized = [] as Array;
     for (var i = 0; i <= NearbyDepartureCoverage.MAX_VISITS; i++) {
         oversized.add({"PublishedLineName" => "8", "DestinationName" => "City",

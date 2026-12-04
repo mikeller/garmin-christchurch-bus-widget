@@ -81,6 +81,14 @@ class ChristchurchBusViewManager {
         reader = new BenchDataReader();
     }
 
+    // Make a location in another tile the pending tile, as a real tile
+    // request for that location would.
+    (:debug, :nearby)
+    function benchSetTile(latE5 as Number, lonE5 as Number) as Void {
+        tileLat = latE5;
+        tileLon = lonE5;
+    }
+
     (:debug, :nearby)
     function benchNearbyCount() as Number { return nearbyEntries.size(); }
 
@@ -631,7 +639,7 @@ class ChristchurchBusViewManager {
                 oldTileId[1] == (latestTile as Array)[1];
         }
         var keepHistory = NearbyRefreshPolicy.keepDepartureHistory(sameSessionTile,
-            latest[0], latest[1], selectedLat, selectedLon);
+            selectedLat, selectedLon);
         var moved = selectedLat != null && selectedLon != null &&
             NearbyStopMaths.movedMoreThan(latest[0], latest[1],
                 selectedLat as Number, selectedLon as Number,

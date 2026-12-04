@@ -25,8 +25,8 @@ function testNearbyRefreshPolicy(logger as Logger) as Boolean {
         "pending data must be checked before clearing symbol");
     Test.assertMessage(!NearbyRefreshPolicy.shouldUpdateDistances(0, 0, 30, 0, 0, 30, false),
         "unchanged fix does not allocate new distance rows");
-    // A full rebuild within one tile must reset coverage on movement even
-    // when a forced refresh bypasses the normal 30-second rate limit.
+    // Observed departure coverage describes the stops, not the user's
+    // position: a rebuild inside one tile keeps it, however far the user moved.
     var lat = -4353100;
     var lon = 17263700;
     var movedLat = lat + 10;
@@ -36,16 +36,14 @@ function testNearbyRefreshPolicy(logger as Logger) as Boolean {
     Test.assertEqualMessage(tile[1], movedTile[1], "longitude tile unchanged");
     Test.assertMessage(!NearbyRefreshPolicy.shouldRefresh(movedLat, lon,
         lat, lon, 100, 101), "rate limit suppresses automatic rebuild");
-    Test.assertMessage(!NearbyRefreshPolicy.keepDepartureHistory(true, movedLat, lon,
-        lat, lon), "forced movement rebuild resets the key union");
-    Test.assertMessage(NearbyRefreshPolicy.keepDepartureHistory(true, lat, lon,
-        lat, lon), "stationary forced rebuild retains the key union");
-    Test.assertMessage(NearbyRefreshPolicy.keepDepartureHistory(true, lat + 3, lon,
-        lat, lon), "distance-only jitter retains the key union");
-    Test.assertMessage(!NearbyRefreshPolicy.keepDepartureHistory(false, lat, lon,
-        lat, lon), "tile change starts a new session");
-    Test.assertMessage(!NearbyRefreshPolicy.keepDepartureHistory(true, lat, lon,
-        null, null), "first selection has no previous session");
+    Test.assertMessage(NearbyRefreshPolicy.keepDepartureHistory(true, lat, lon),
+        "stationary rebuild retains the key union");
+    Test.assertMessage(NearbyRefreshPolicy.keepDepartureHistory(true, movedLat, lon),
+        "movement inside the tile retains the key union");
+    Test.assertMessage(!NearbyRefreshPolicy.keepDepartureHistory(false, lat, lon),
+        "tile change starts a new session");
+    Test.assertMessage(!NearbyRefreshPolicy.keepDepartureHistory(true, null, null),
+        "first selection has no previous session");
     var rows = [[53092, -4353000, 17263000, "Near"],
                 [53093, -4352900, 17263000, "Other"]] as Array;
     Test.assertEqualMessage(NearbyStopMaths.approxMetres(-4353000, 17263000,

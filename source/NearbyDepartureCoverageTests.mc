@@ -225,11 +225,11 @@ function testNearbySessionKeyOverflowRestoresStops(logger as Logger) as Boolean 
         "restoring coverage does not move the viewed nearby page");
     Test.assertEqualMessage(0, (provider[6] as Dictionary).size(), "old keys released");
     Test.assertMessage(!NearbyDepartureCoverage.observe(provider, initial),
-        "overflow stays unknown until movement resets session");
+        "overflow stays unknown until a new tile session starts");
     var moved = [2001, 1l, null, true, null, null,
         {} as Dictionary<String, Boolean>, false] as Array;
     Test.assertMessage(NearbyDepartureCoverage.observe(moved, initial),
-        "new movement session accepts fresh bounded keys");
+        "new tile session accepts fresh bounded keys");
     Test.assertEqualMessage(0,
         (NearbyDepartureCoverage.split(candidate, [moved], 1)[0] as Array).size(),
         "new session may prove coverage again");
@@ -381,7 +381,7 @@ function testTrimmedResponseKeysAndNavigationCoverage(logger as Logger) as Boole
         {} as Dictionary<String, Boolean>, false] as Array;
     Test.assertEqualMessage(1, NearbyDepartureCoverage.select(
         [candidate[0]] as Array, [moved], 1).size(),
-        "movement starts a new unknown coverage session");
+        "a provider with unknown keys cannot cover");
     Test.assertMessage(!NearbyRecheckPolicy.eligible(true, true, false, 0,
         false, false, 80, 200), "navigation at exactly 120 seconds cannot recheck");
     Test.assertMessage(NearbyRecheckPolicy.eligible(true, true, false, 0,
