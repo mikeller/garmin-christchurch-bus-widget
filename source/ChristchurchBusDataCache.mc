@@ -144,9 +144,13 @@ class ChristchurchBusDataCache {
             }
 
             if (resetTime == null || resetTimeValue > Time.now().value()) {
-                var stopId = lastStopValue["stopId"] as Number?;
+                var storedStopId = lastStopValue["stopId"];
+                var stopId = storedStopId != null ?
+                    StoredBusData.toStoredNumber(storedStopId) : null;
                 if (stopId == null) {
-                    var oldIndex = lastStopValue["stopIndex"] as Number?;
+                    var storedIndex = lastStopValue["stopIndex"];
+                    var oldIndex = storedIndex != null ?
+                        StoredBusData.toStoredNumber(storedIndex) : null;
                     if (oldIndex != null && oldIndex >= 0 && oldIndex < favourites.size()) {
                         stopId = favourites[oldIndex]["stopId"] as Number;
                         lastStopValue["stopId"] = stopId;
@@ -233,7 +237,8 @@ class ChristchurchBusDataCache {
             }
             var result = stored as Dictionary;
             var rows = result["stops"] as Array?;
-            var at = result["at"] as Number?;
+            var storedAt = result["at"];
+            var at = storedAt != null ? StoredBusData.toStoredNumber(storedAt) : null;
             // A zero timestamp means the position's age was unknown, not that
             // the widget failed to cache the nearby result.
             if (at == null || at < 0) {

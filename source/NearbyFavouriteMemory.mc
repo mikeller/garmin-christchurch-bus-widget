@@ -33,13 +33,10 @@ class NearbyFavouriteMemory {
             return RESTORED;
         }
         var index = record["stopIndex"];
-        if (record["stopId"] instanceof Number &&
-            (record["stopId"] as Number) >= 1000 &&
-            (record["stopId"] as Number) <= 99999) {
+        if (StoredBusData.storedInRange(record["stopId"], 1000, 99999)) {
             return OUT_OF_RANGE;
         }
-        if (record["stopId"] == null &&
-            (index instanceof Number || index instanceof Long)) {
+        if (record["stopId"] == null && StoredBusData.isStoredInteger(index)) {
             return OUT_OF_RANGE;
         }
         return INVALID;
@@ -65,12 +62,7 @@ class NearbyFavouriteMemory {
         if (record == null || setting == 0) {
             return null;
         }
-        var legacyLong = record["stopId"] == null &&
-            record["stopIndex"] instanceof Long &&
-            (record["stopIndex"] as Long) >= 0l &&
-            (record["stopIndex"] as Long) < favourites.size().toLong() &&
-            (record["resetTime"] == null || StoredBusData.isStoredInteger(record["resetTime"]));
-        if (!legacyLong && !StoredBusData.validLastStop(record, favourites)) {
+        if (!StoredBusData.validLastStop(record, favourites)) {
             return null;
         }
         var storedReset = record["resetTime"];
@@ -78,10 +70,10 @@ class NearbyFavouriteMemory {
         if (expires != null && (expires as Number) <= now) {
             return null;
         }
-        var id = record["stopId"] as Number?;
+        var storedId = record["stopId"];
+        var id = storedId != null ? StoredBusData.toStoredNumber(storedId) : null;
         if (id == null) {
-            var index = legacyLong ? (record["stopIndex"] as Long).toNumber() :
-                record["stopIndex"] as Number;
+            var index = StoredBusData.toStoredNumber(record["stopIndex"] as Object);
             id = favourites[index]["stopId"] as Number;
         }
         for (var i = 0; i < favourites.size(); i++) {

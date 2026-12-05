@@ -61,3 +61,34 @@ function testStoredNearbyResultValidation(logger as Logger) as Boolean {
     }), "reject invalid nearby timestamp");
     return true;
 }
+
+(:test)
+function testStoredLongIntegersAreAccepted(logger as Logger) as Boolean {
+    var favourites = [{"stopId" => 52927, "displayName" => "A"},
+                      {"stopId" => 53185, "displayName" => "B"}] as Array<Dictionary>;
+    Test.assertMessage(StoredBusData.validLastStop({"stopId" => 53185l,
+        "resetTime" => 5000000000l}, favourites), "Long id");
+    Test.assertMessage(StoredBusData.validLastStop({"stopIndex" => 1l}, favourites),
+        "Long legacy index");
+    Test.assertMessage(!StoredBusData.validLastStop({"stopIndex" => 2l}, favourites),
+        "Long index out of range");
+    Test.assertMessage(!StoredBusData.validLastStop({"stopId" => 4294967296l + 53185l},
+        favourites), "a huge Long must not wrap into range");
+    Test.assertMessage(!StoredBusData.validLastStop({"stopId" => 999l}, favourites),
+        "Long id below range");
+    Test.assertMessage(StoredBusData.storedInRange(1000, 1000, 99999), "Number in range");
+    Test.assertMessage(!StoredBusData.storedInRange("1000", 1000, 99999), "String rejected");
+    Test.assertMessage(!StoredBusData.storedInRange(null, 1000, 99999), "null rejected");
+    return true;
+}
+
+(:test, :nearby)
+function testStoredNearbyResultAcceptsLongTimestamp(logger as Logger) as Boolean {
+    Test.assertMessage(StoredBusData.validNearbyResult({
+        "at" => 1234l, "stops" => [[52927, "Willesden Ave", 120]]
+    }), "Long timestamp");
+    Test.assertMessage(!StoredBusData.validNearbyResult({
+        "at" => 1.5, "stops" => []
+    }), "Float timestamp still rejected");
+    return true;
+}

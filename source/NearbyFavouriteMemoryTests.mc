@@ -28,6 +28,10 @@ function testNearbyFavouriteMemory(logger as Logger) as Boolean {
         favourites, -1, 1000), "until changed");
     Test.assertMessage(NearbyFavouriteMemory.restore({"stopId" => 53000},
         favourites, -1, 1000) == null, "unknown id");
+    var restoredLong = NearbyFavouriteMemory.restore({"stopId" => 53185l},
+        favourites, -1, 1000);
+    Test.assertEqualMessage(53185, restoredLong, "Long id");
+    Test.assertMessage(restoredLong instanceof Number, "Long id restored as a Number");
     Test.assertEqualMessage(53185, NearbyFavouriteMemory.restore({"stopIndex" => 1},
         favourites, -1, 1000), "legacy index");
     Test.assertEqualMessage(53185, NearbyFavouriteMemory.restore({"stopIndex" => 1l},

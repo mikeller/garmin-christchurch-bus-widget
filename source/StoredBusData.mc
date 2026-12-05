@@ -19,6 +19,15 @@ class StoredBusData {
         return value instanceof Long ? (value as Long).toNumber() : value as Number;
     }
 
+    // True when value is a stored integer within low..high. A Long is compared
+    // as a Long, so a huge value cannot wrap into range when narrowed.
+    static function storedInRange(value as Object?, low as Number, high as Number) as Boolean {
+        if (value instanceof Long) {
+            return (value as Long) >= low.toLong() && (value as Long) <= high.toLong();
+        }
+        return value instanceof Number && (value as Number) >= low && (value as Number) <= high;
+    }
+
     // Properties may return a Long for an integer, and an optional name may
     // be absent. Never mutate a persisted setting while validating it.
     static function normaliseStop(value as Object?) as Dictionary? {
@@ -81,13 +90,11 @@ class StoredBusData {
         if (entry["resetTime"] != null && !isStoredInteger(entry["resetTime"])) {
             return false;
         }
+        // Storage can return a saved Number as a Long (see isStoredInteger()).
         if (entry["stopId"] != null) {
-            return entry["stopId"] instanceof Number &&
-                (entry["stopId"] as Number) >= 1000 && (entry["stopId"] as Number) <= 99999;
+            return storedInRange(entry["stopId"], 1000, 99999);
         }
-        return entry["stopIndex"] instanceof Number &&
-            (entry["stopIndex"] as Number) >= 0 &&
-            (entry["stopIndex"] as Number) < favourites.size();
+        return storedInRange(entry["stopIndex"], 0, favourites.size() - 1);
     }
 
     static function validDeparture(value as Object?) as Boolean {
@@ -143,7 +150,7 @@ class StoredBusData {
             return false;
         }
         var result = value as Dictionary;
-        if (!(result["at"] instanceof Number) || !(result["stops"] instanceof Array)) {
+        if (!isStoredInteger(result["at"]) || !(result["stops"] instanceof Array)) {
             return false;
         }
         var rows = result["stops"] as Array;
