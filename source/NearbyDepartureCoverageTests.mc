@@ -66,8 +66,13 @@ function testNearbyDepartureCoverage(logger as Logger) as Boolean {
         NearbyDepartureCoverageTestData.prepare([[1002, 4l, shared, false]] as Array),
         NearbyDepartureCoverageTestData.prepare([[2001, 1l, shared, true]] as Array),
         3).size(), "strictly closer favourite covers");
+    var validVisits = shared["MonitoredStopVisit"] as Array;
     Test.assertMessage(NearbyDepartureCoverage.keys(
-        {"ErrorCondition" => "No trips on stop.", "MonitoredStopVisit" => [shared]} as Dictionary) == null,
+        {"MonitoredStopVisit" => validVisits} as Dictionary) != null,
+        "the same valid visits establish coverage without an error");
+    Test.assertMessage(NearbyDepartureCoverage.keys(
+        {"ErrorCondition" => "No trips on stop.", "MonitoredStopVisit" => validVisits}
+            as Dictionary) == null,
         "errors cannot establish coverage");
     Test.assertMessage(NearbyDepartureCoverage.keys(
         {"MonitoredStopVisit" => [] as Array} as Dictionary) == null,
