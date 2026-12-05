@@ -554,3 +554,19 @@ function testNearbyDepartedKeysDoNotCountTowardsTheSessionCap(logger as Logger) 
     Test.assertEqualMessage(1, (provider[2] as Array).size(), "only the live key remains");
     return true;
 }
+
+(:test, :nearby)
+function testNearbyEqualDistanceStopsDoNotCoverEachOther(logger as Logger) as Boolean {
+    var shared = NearbyDepartureCoverageTestData.data("8", "City");
+    var tied = NearbyDepartureCoverageTestData.prepare(
+        [[1001, 4l, shared, false], [1002, 4l, shared, false],
+         [1003, 9l, shared, false]] as Array);
+    var split = NearbyDepartureCoverage.split(tied, [] as Array, 3);
+    var selected = split[0] as Array;
+    Test.assertEqualMessage(2, selected.size(), "both equal-distance stops are shown");
+    Test.assertEqualMessage(1001, (selected[0] as Array)[0], "stop-code order kept");
+    Test.assertEqualMessage(1002, (selected[1] as Array)[0], "tie is not a coverage order");
+    Test.assertEqualMessage(1003, ((split[1] as Array)[0] as Array)[0],
+        "a strictly farther stop is covered by either");
+    return true;
+}

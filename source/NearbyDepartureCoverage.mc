@@ -245,6 +245,11 @@ class NearbyDepartureCoverage {
         }
         var now = Time.now().value();
         var covered = {} as Dictionary<String, Boolean>;
+        // Keys of the selected stops at the current distance. They become
+        // cover only for strictly farther stops: a tie broken by stop code
+        // does not make one stop closer than the other.
+        var pending = {} as Dictionary<String, Boolean>;
+        var groupDistance = -1l;
         var considered = 0;
         var folded = {} as Dictionary<Number, Boolean>;
         for (var i = 0; i < entries.size() && considered < limit && selected.size() < n; i++) {
@@ -255,6 +260,15 @@ class NearbyDepartureCoverage {
                 continue;
             }
             considered++;
+            if ((entry[1] as Long) > groupDistance) {
+                var pendingKeys = pending.keys();
+                for (var p = 0; p < pendingKeys.size(); p++) {
+                    NearbyWorkCount.iteration();
+                    covered[pendingKeys[p] as String] = true;
+                }
+                pending = {} as Dictionary<String, Boolean>;
+                groupDistance = entry[1] as Long;
+            }
             var candidateKeys = entry[2] as Array?;
             var allCovered = candidateKeys != null && (candidateKeys as Array).size() > 0 &&
                 entry[7] != true;
@@ -296,7 +310,7 @@ class NearbyDepartureCoverage {
             if (!allCovered) {
                 selected.add(entry);
                 if (candidateKeys != null && entry[7] != true) {
-                    add(covered, candidateKeys as Array, candidateIndex, now);
+                    add(pending, candidateKeys as Array, candidateIndex, now);
                 }
             } else {
                 dropped.add(entry);
