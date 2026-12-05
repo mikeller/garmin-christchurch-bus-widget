@@ -94,8 +94,9 @@ class PackageBetaTests(unittest.TestCase):
         compiler = self.sdk / "bin/monkeyc"
         compiler.write_text(
             '#!/usr/bin/env bash\n'
-            'while (($#)); do [[ $1 == -o ]] && out=$2; shift; done\n'
+            'while (($#)); do [[ $1 == -o ]] && out=$2; [[ $1 == -y ]] && key=$2; shift; done\n'
             'grep -q "SubscriptionKey" resources/strings/secrets.xml || exit 3\n'
+            'grep -q "fixture-only-key" "$key" || exit 4\n'
             'cp resources/strings/secrets.xml "$out"\n')
         compiler.chmod(0o755)
         (self.home / "dev.key").write_text("fixture-only-key")
