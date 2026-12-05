@@ -244,3 +244,37 @@ function testUnsentRequestCompletesWhileStillRunning(logger as Logger) as Boolea
     Test.assertMessage(!reader.isRunning(DepartureReaderHarness.STOP), "released afterwards");
     return true;
 }
+
+(:debug)
+class ThrowingCallbackProbe {
+    var calls as Number = 0;
+
+    function onData(data as Dictionary<String, String or Array>?, handle as Number,
+                    requestIsCompleted as Boolean, dataIsStale as Boolean) as Void {
+        calls++;
+        throw new Lang.Exception();
+    }
+}
+
+(:test)
+function testDisplayFailureIsContainedAndNotReplayed(logger as Logger) as Boolean {
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    var delivery = {
+        "ValidUntil" => "2099-01-01T00:00:00+13:00",
+        "ErrorCondition" => {"OtherError" => {"ErrorText" => "No trips on stop."},
+            "Description" => "No trips on stop."},
+    };
+    var body = {"Siri" => {"ServiceDelivery" => {"StopMonitoringDelivery" => [delivery]}}};
+    var thrower = new ThrowingCallbackProbe();
+    var reader = new ChristchurchBusDataReader();
+    reader.onReceiveData(200, body as Dictionary, {
+        "callback" => thrower.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Test.assertEqualMessage(1, thrower.calls, "the failing callback is not replayed");
+    Test.assertMessage(Storage.getValue(DepartureReaderHarness.STOP) != null,
+        "the accepted response stays cached");
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    return true;
+}

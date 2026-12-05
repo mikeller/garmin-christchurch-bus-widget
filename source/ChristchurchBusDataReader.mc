@@ -193,7 +193,6 @@ class ChristchurchBusDataReader {
         var stopId = context["stopId"] as Number;
 
         var done = false;
-        var payloadAccepted = false;
         if (responseCode >= 200 && responseCode < 300 && data != null) {
             try {
                 var deliveries = ((data["Siri"] as Dictionary<String, Dictionary>)["ServiceDelivery"] as Dictionary<String, String or Dictionary or Array>)["StopMonitoringDelivery"] as Array<Dictionary>;
@@ -214,11 +213,14 @@ class ChristchurchBusDataReader {
                     ChristchurchBusDataCache.setCachedData(stopId, compressedData);
 
                     connectionProblem = false;
-                    payloadAccepted = true;
+                    done = true;
 
                     Utils.log("Received data for handle: " + handle + ", " + stopId);
 
-                    done = invokeCallback(compressedData, handle, true, false, callback);
+                    // The response is accepted whatever the display does with
+                    // it. A failing callback is contained and logged, but is
+                    // neither a connection failure nor replayed with stale data.
+                    invokeCallback(compressedData, handle, true, false, callback);
                 }
             } catch (e) {
                 // A malformed response must not terminate the asynchronous
@@ -231,7 +233,7 @@ class ChristchurchBusDataReader {
         }
 
         if (!done) {
-            if (payloadAccepted || DepartureFailure.isConnection(responseCode)) {
+            if (DepartureFailure.isConnection(responseCode)) {
                 connectionProblem = true;
 
                 // Terminal notification even if a stale preview was already
