@@ -99,3 +99,16 @@ function testNearbyWordSplitterAndFontHeights(logger as Logger) as Boolean {
         "single font");
     return true;
 }
+
+(:test, :nearby)
+function testStreetSuffixStaysWithItsStreetBeforeASlash(logger as Logger) as Boolean {
+    var measured = new NearbyPageTitleTestMeasure();
+    var two = NearbyPageTitle.fitLines("Hereford St near Main Rd", null, [160, 220], measured);
+    Test.assertMessage(two != null, "a valid layout exists");
+    Test.assertEqualMessage("Hereford St /", (two as Array)[0],
+        "no break between the street and its suffix before the slash");
+    Test.assertEqualMessage("Main Rd", (two as Array)[1], "break after the slash");
+    var rd = NearbyPageTitle.fitLines("Main Rd near Hereford St", null, [160, 220], measured);
+    Test.assertEqualMessage("Main Rd /", (rd as Array)[0], "Rd also stays with its street");
+    return true;
+}

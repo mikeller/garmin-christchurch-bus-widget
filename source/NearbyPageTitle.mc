@@ -147,7 +147,13 @@ class NearbyPageTitle {
         }
         // Do not separate a street suffix from its street. A trailing slash
         // belongs with the street name and is the preferred break position.
-        if (("St".equals(words[at]) || "Rd".equals(words[at])) ||
+        // The word after a break may carry the slash attached by words()
+        // ("St /"); the suffix itself is what must stay with its street.
+        var next = words[at] as String;
+        if (next.length() > 2 && " /".equals(next.substring(next.length() - 2, next.length()))) {
+            next = next.substring(0, next.length() - 2) as String;
+        }
+        if (("St".equals(next) || "Rd".equals(next)) ||
             ("St".equals(words[at - 1]) || "Rd".equals(words[at - 1]))) {
             return false;
         }
