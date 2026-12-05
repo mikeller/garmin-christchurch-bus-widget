@@ -33,6 +33,13 @@ class NearbyDepartureCoverage {
                 !(departure instanceof String)) {
                 return null;
             }
+            // Validate the text fields of every visit, including one that has
+            // departed: a malformed visit makes the whole response unusable.
+            var line = trimField(rawLine as String);
+            var destination = trimField(rawDestination as String);
+            if (line.length() == 0 || destination.length() == 0) {
+                return null;
+            }
             try {
                 var departureTime = Utils.parseIsoDate(departure as String);
                 if (departureTime == null) {
@@ -45,11 +52,6 @@ class NearbyDepartureCoverage {
                     continue;
                 }
             } catch (e) {
-                return null;
-            }
-            var line = trimField(rawLine as String);
-            var destination = trimField(rawDestination as String);
-            if (line.length() == 0 || destination.length() == 0) {
                 return null;
             }
             // Length-prefix the first field so any punctuation in either

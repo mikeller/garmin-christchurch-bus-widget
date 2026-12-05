@@ -140,6 +140,22 @@ function testNearbyCoverageIgnoresDepartedVisits(logger as Logger) as Boolean {
     Test.assertMessage(NearbyDepartureCoverage.keys(
         {"MonitoredStopVisit" => [redundantVisits[1]]} as Dictionary) == null,
         "past-only response provides no coverage");
+    var departed = {"MonitoredStopVisit" => [
+        {"PublishedLineName" => "8", "DestinationName" => "City",
+         "ExpectedDepartureTime" => future},
+        {"PublishedLineName" => "  ", "DestinationName" => "Past only",
+         "ExpectedDepartureTime" => past}
+    ]} as Dictionary;
+    Test.assertMessage(NearbyDepartureCoverage.keys(departed) == null,
+        "a departed visit with a blank line makes the response unusable");
+    departed = {"MonitoredStopVisit" => [
+        {"PublishedLineName" => "8", "DestinationName" => "City",
+         "ExpectedDepartureTime" => future},
+        {"PublishedLineName" => "9", "DestinationName" => "Past only",
+         "ExpectedDepartureTime" => past}
+    ]} as Dictionary;
+    Test.assertEqualMessage(1, (NearbyDepartureCoverage.keys(departed) as Array).size(),
+        "a well-formed departed visit still contributes no key");
     return true;
 }
 
