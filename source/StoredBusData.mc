@@ -87,7 +87,10 @@ class StoredBusData {
             return false;
         }
         var entry = value as Dictionary;
-        if (entry["resetTime"] != null && !isStoredInteger(entry["resetTime"])) {
+        // An epoch time is narrowed to a Number before use. A Long outside
+        // that range is corrupt: reject it instead of letting it wrap.
+        if (entry["resetTime"] != null &&
+            !storedInRange(entry["resetTime"], -2147483647, 2147483647)) {
             return false;
         }
         // Storage can return a saved Number as a Long (see isStoredInteger()).
@@ -150,7 +153,8 @@ class StoredBusData {
             return false;
         }
         var result = value as Dictionary;
-        if (!isStoredInteger(result["at"]) || !(result["stops"] instanceof Array)) {
+        if (!storedInRange(result["at"], -2147483647, 2147483647) ||
+            !(result["stops"] instanceof Array)) {
             return false;
         }
         var rows = result["stops"] as Array;
@@ -159,9 +163,9 @@ class StoredBusData {
                 return false;
             }
             var row = rows[i] as Array;
-            if (!(row[0] instanceof Number) || (row[0] as Number) < 1000 ||
-                (row[0] as Number) > 99999 || !(row[1] instanceof String) ||
-                !(row[2] instanceof Number) || (row[2] as Number) < 0) {
+            // Stop id and distance may come back from Storage as Long.
+            if (!storedInRange(row[0], 1000, 99999) || !(row[1] instanceof String) ||
+                !storedInRange(row[2], 0, 2147483647)) {
                 return false;
             }
         }

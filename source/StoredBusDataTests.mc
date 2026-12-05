@@ -1,5 +1,7 @@
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.Application;
+import Toybox.Application.Storage;
 
 (:test)
 function testStoredBusDataUpgradeValidation(logger as Logger) as Boolean {
@@ -67,7 +69,7 @@ function testStoredLongIntegersAreAccepted(logger as Logger) as Boolean {
     var favourites = [{"stopId" => 52927, "displayName" => "A"},
                       {"stopId" => 53185, "displayName" => "B"}] as Array<Dictionary>;
     Test.assertMessage(StoredBusData.validLastStop({"stopId" => 53185l,
-        "resetTime" => 5000000000l}, favourites), "Long id");
+        "resetTime" => 1900000000l}, favourites), "Long id");
     Test.assertMessage(StoredBusData.validLastStop({"stopIndex" => 1l}, favourites),
         "Long legacy index");
     Test.assertMessage(!StoredBusData.validLastStop({"stopIndex" => 2l}, favourites),
@@ -90,5 +92,50 @@ function testStoredNearbyResultAcceptsLongTimestamp(logger as Logger) as Boolean
     Test.assertMessage(!StoredBusData.validNearbyResult({
         "at" => 1.5, "stops" => []
     }), "Float timestamp still rejected");
+    return true;
+}
+
+(:test, :nearby)
+function testStoredNearbyRowsAcceptLongAndRejectHugeValues(logger as Logger) as Boolean {
+    Test.assertMessage(StoredBusData.validNearbyResult({
+        "at" => 1234, "stops" => [[52927l, "Willesden Ave", 120l]]
+    }), "Long stop id and distance");
+    Test.assertMessage(!StoredBusData.validNearbyResult({
+        "at" => 1234, "stops" => [[52927l + 4294967296l, "Willesden Ave", 120]]
+    }), "a huge Long stop id must not wrap into range");
+    Test.assertMessage(!StoredBusData.validNearbyResult({
+        "at" => 1234, "stops" => [[52927, "Willesden Ave", -1l]]
+    }), "negative Long distance");
+    Test.assertMessage(!StoredBusData.validNearbyResult({
+        "at" => 4294967296l + 5l, "stops" => []
+    }), "a huge Long timestamp");
+    var previous = Storage.getValue("nearby:last");
+    try {
+        Storage.setValue("nearby:last", {"at" => 1234l,
+            "stops" => [[52927l, "Willesden Ave", 120l]]} as PropertyValueType);
+        var stop = ChristchurchBusDataCache.getNearbyStop(null);
+        Test.assertMessage(stop != null, "the glance still finds the stop");
+        Test.assertMessage((stop as Dictionary)["stopId"] instanceof Number, "stop id is a Number");
+        Test.assertEqualMessage(52927, (stop as Dictionary)["stopId"], "stop id kept");
+        Test.assertMessage(ChristchurchBusDataCache.getNearbyStop(52927) != null,
+            "a Number stop id matches a stored Long row");
+    } finally {
+        if (previous == null) {
+            Storage.deleteValue("nearby:last");
+        } else {
+            Storage.setValue("nearby:last", previous as PropertyValueType);
+        }
+    }
+    return true;
+}
+
+(:test)
+function testHugeStoredResetTimeIsRejected(logger as Logger) as Boolean {
+    var favourites = [{"stopId" => 52927, "displayName" => "A"}] as Array<Dictionary>;
+    Test.assertMessage(StoredBusData.validLastStop({"stopId" => 52927,
+        "resetTime" => 1900000000l}, favourites), "a Long epoch time in range");
+    Test.assertMessage(!StoredBusData.validLastStop({"stopId" => 52927,
+        "resetTime" => 4294967296l + 1900000000l}, favourites),
+        "a Long outside the Number range is corrupt, not narrowed");
     return true;
 }

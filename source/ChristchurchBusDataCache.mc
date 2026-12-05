@@ -266,7 +266,8 @@ class ChristchurchBusDataCache {
                 NearbyWorkCount.iteration();
                 var row = (rows as Array)[i] as Array;
                 if (stopId == null || row[0] == stopId) {
-                    return {"stopId" => row[0], "displayName" => row[1], "nearbyAt" => at};
+                    return {"stopId" => StoredBusData.toStoredNumber(row[0] as Object),
+                        "displayName" => row[1], "nearbyAt" => at};
                 }
             }
         } catch (e) {

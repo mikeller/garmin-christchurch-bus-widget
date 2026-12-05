@@ -22,7 +22,8 @@ class NearbyFavouriteMemory {
             return INVALID;
         }
         var record = value as Dictionary;
-        if (record["resetTime"] != null && !StoredBusData.isStoredInteger(record["resetTime"])) {
+        if (record["resetTime"] != null &&
+            !StoredBusData.storedInRange(record["resetTime"], -2147483647, 2147483647)) {
             return INVALID;
         }
         if (StoredBusData.isStoredInteger(record["resetTime"]) &&
