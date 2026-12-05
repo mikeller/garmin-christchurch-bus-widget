@@ -147,6 +147,40 @@ function testResponseDuringPendingSelectIsNotDrawnUnderTheOldTitle(logger as Log
     return true;
 }
 
+(:test, :nearby)
+function testDistanceUpdateReachesEveryListAPageRebuildReads(logger as Logger) as Boolean {
+    var previous = Properties.getValue("nearbyEnabled");
+    var previousCount = Properties.getValue("nearbyStopsToShow");
+    var manager = null as ChristchurchBusViewManager?;
+    try {
+        Properties.setValue("nearbyEnabled", false);
+        manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        Properties.setValue("nearbyEnabled", true);
+        Properties.setValue("nearbyStopsToShow", 1);
+        manager.benchSetup([] as Array<Dictionary>, new NearbyBudgetLocation());
+        var rows = [[1001, -4349998, 17260000, "A"],
+                    [1002, -4349990, 17260000, "B"],
+                    [1003, -4349980, 17260000, "C"]] as Array;
+        manager.onTile(ChristchurchBusTileReader.READY,
+            {"v" => 1, "g" => "2026-11-20", "s" => rows} as Dictionary, false);
+        var before = (manager.benchCandidateState(1002) as Array)[5];
+        // A distance-only update: the user steps 100 m north.
+        var lat = -4349900;
+        manager.benchRefreshDistances(rows, lat, 17260000);
+        var expected = NearbyStopMaths.approxMetres(-4349990, 17260000, lat, 17260000);
+        Test.assertMessage(expected != before, "the fixture really moved");
+        Test.assertEqualMessage(expected, (manager.benchCandidateState(1002) as Array)[5],
+            "the candidate row used by a coverage-driven rebuild has the new distance");
+    } finally {
+        if (manager != null) {
+            manager.stop();
+        }
+        Properties.setValue("nearbyEnabled", previous);
+        Properties.setValue("nearbyStopsToShow", previousCount);
+    }
+    return true;
+}
+
 // Exercise the manager's real response, page-preservation and navigation
 // callbacks with a fake reader; neither HTTP nor a timer tick is required.
 (:test, :nearby)

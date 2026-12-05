@@ -148,6 +148,11 @@ class ChristchurchBusViewManager {
     }
 
     (:debug, :nearby)
+    function benchRefreshDistances(rows as Array, lat as Number, lon as Number) as Void {
+        refreshDistances(rows, lat, lon);
+    }
+
+    (:debug, :nearby)
     function benchView() as WatchUi.View { return currentView; }
 
     (:debug, :nearby)
@@ -518,24 +523,52 @@ class ChristchurchBusViewManager {
                 page["metres"] = metres;
             }
         }
-        for (var n = 0; n < nearbyEntries.size(); n++) { NearbyWorkCount.iteration();
-            var entry = nearbyEntries[n] as Array;
-            for (var j = 0; j < rows.size(); j++) { NearbyWorkCount.iteration();
-                var row = rows[j] as Array;
-                if (entry[NearbyStopMaths.ENTRY_CODE] == row[NearbyStopMaths.STOP_CODE]) {
-                    entry[NearbyStopMaths.ENTRY_METRES] = NearbyStopMaths.approxMetres(
-                        row[NearbyStopMaths.STOP_LAT_E5] as Number,
-                        row[NearbyStopMaths.STOP_LON_E5] as Number, lat, lon);
-                    break;
-                }
+        // Every list that a later page rebuild reads must move together, or a
+        // coverage-driven rebuild would present an old distance against the
+        // new fix time. Ranking (the squared distance) is deliberately left
+        // alone so a distance-only update cannot reorder pages.
+        var wanted = {} as Dictionary<Number, Boolean>;
+        collectCodes(wanted, nearbyEntries);
+        collectCodes(wanted, favouriteEntries);
+        collectCodes(wanted, departureCandidates);
+        var metresByCode = {} as Dictionary<Number, Number>;
+        for (var j = 0; j < rows.size(); j++) { NearbyWorkCount.iteration();
+            var row = rows[j] as Array;
+            var code = row[NearbyStopMaths.STOP_CODE] as Number;
+            if (wanted.hasKey(code)) {
+                metresByCode[code] = NearbyStopMaths.approxMetres(
+                    row[NearbyStopMaths.STOP_LAT_E5] as Number,
+                    row[NearbyStopMaths.STOP_LON_E5] as Number, lat, lon);
             }
         }
+        applyMetres(nearbyEntries, NearbyStopMaths.ENTRY_METRES, metresByCode);
+        applyMetres(favouriteEntries, NearbyStopMaths.ENTRY_METRES, metresByCode);
+        applyMetres(departureCandidates, 5, metresByCode);
         dataLat = lat;
         dataLon = lon;
         fixAt = (nearbyLocation as NearbyLocation).getFixTime();
         dataFixStale = (nearbyLocation as NearbyLocation).isStale();
         if (pages.size() > 0) {
             displayBusesForCurrentStop();
+        }
+    }
+
+    // Entries of all three lists keep the stop code at index 0.
+    (:nearby)
+    private function collectCodes(wanted as Dictionary<Number, Boolean>, entries as Array) as Void {
+        for (var n = 0; n < entries.size(); n++) { NearbyWorkCount.iteration();
+            wanted[(entries[n] as Array)[0] as Number] = true;
+        }
+    }
+
+    (:nearby)
+    private function applyMetres(entries as Array, metresIndex as Number,
+                                 metresByCode as Dictionary<Number, Number>) as Void {
+        for (var n = 0; n < entries.size(); n++) { NearbyWorkCount.iteration();
+            var entry = entries[n] as Array;
+            if (metresByCode.hasKey(entry[0] as Number)) {
+                entry[metresIndex] = metresByCode[entry[0] as Number];
+            }
         }
     }
 
