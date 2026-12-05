@@ -161,6 +161,16 @@ class ChristchurchBusViewManager {
     }
 
     (:debug, :nearby)
+    function benchFavouriteState(id as Number) as Array? {
+        for (var i = 0; i < departureFavourites.size(); i++) {
+            if ((departureFavourites[i] as Array)[0] == id) {
+                return departureFavourites[i] as Array;
+            }
+        }
+        return null;
+    }
+
+    (:debug, :nearby)
     function benchView() as WatchUi.View { return currentView; }
 
     (:debug, :nearby)
@@ -1449,11 +1459,16 @@ class ChristchurchBusViewManager {
 
     (:nearby)
     private function seedDepartureOnTick() as Void {
-        if (!seedPending) {
+        // Select on every tick, not only while seeding: coverage can lapse
+        // with the passage of time alone, with no response to trigger it. It
+        // is a split over at most eight candidates and reads no Storage.
+        if (departureCandidates.size() == 0) {
             return;
         }
         var previous = nearbyEntries;
-        seedOneDeparture();
+        if (seedPending) {
+            seedOneDeparture();
+        }
         selectDeparturePages(ChristchurchBusAppProperties.nearbyStopsToShow());
         if (!sameNearbyCodes(previous, nearbyEntries)) {
             slotState = nearbyEntries.size() == 0 ? NearbyPageOrder.EMPTY : NearbyPageOrder.READY;

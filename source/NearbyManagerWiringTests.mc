@@ -215,6 +215,54 @@ function testDistanceUpdateReachesEveryListAPageRebuildReads(logger as Logger) a
     return true;
 }
 
+(:debug, :nearby)
+function lapsingCoverageBody(logger as Logger) as Boolean {
+    Properties.setValue("nearbyEnabled", false);
+    var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+    NearbyTestSettings.manager = manager;
+    Properties.setValue("nearbyEnabled", true);
+    Properties.setValue("nearbyStopsToShow", 1);
+    manager.benchSetup([{"stopId" => 1000, "displayName" => "F"}] as Array<Dictionary>,
+        new NearbyBudgetLocation());
+    manager.onTile(ChristchurchBusTileReader.READY,
+        {"v" => 1, "g" => "2026-11-20", "s" => [
+            [1000, -4349999, 17260000, "F"], [1001, -4349990, 17260000, "A"],
+            [1002, -4349980, 17260000, "B"]]} as Dictionary, false);
+    var now = Time.now().value();
+    var city = NearbyDepartureCoverage.keys(NearbyDepartureCoverageTestData.data("8", "City"))
+        as Array;
+    var airport = NearbyDepartureCoverage.keys(
+        NearbyDepartureCoverageTestData.data("9", "Airport")) as Array;
+    var favourite = manager.benchFavouriteState(1000) as Array;
+    var candidate = manager.benchCandidateState(1001) as Array;
+    favourite[2] = [city[0], airport[0]] as Array;
+    favourite[6] = {city[0] => now + 1000, airport[0] => now + 1000} as Dictionary;
+    candidate[2] = [city[0]] as Array;
+    candidate[6] = {city[0] => now + 1000} as Dictionary;
+    favourite[8] = true;
+    candidate[8] = true;
+    manager.onDelayedRefresh();
+    Test.assertMessage(manager.benchIsDropped(1001),
+        "the closer favourite covers the stop while its City departure is ahead");
+    // City leaves the favourite. No response arrives; time alone passes.
+    var index = favourite[6] as Dictionary;
+    index[city[0]] = now - 1;
+    manager.onDelayedRefresh();
+    Test.assertMessage(!manager.benchIsDropped(1001),
+        "the next refresh tick reselects: the stop with a live City departure is back");
+    return true;
+}
+
+(:test, :nearby)
+function testLapsedCoverageIsReselectedWithoutAResponse(logger as Logger) as Boolean {
+    var saved = NearbyTestSettings.save();
+    try {
+        return lapsingCoverageBody(logger);
+    } finally {
+        NearbyTestSettings.restore(saved);
+    }
+}
+
 (:test, :nearby)
 function testObservedCoverageSurvivesLeavingAndReturningToTheShortlist(logger as Logger) as Boolean {
     var previous = Properties.getValue("nearbyEnabled");

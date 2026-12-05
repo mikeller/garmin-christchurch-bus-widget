@@ -199,6 +199,10 @@ class NearbyDepartureCoverage {
                 if (until >= now) {
                     accumulated.add(oldKey);
                     kept[oldKey] = until;
+                } else {
+                    // A key lapsing changes what the stop covers, even when
+                    // the response adds no key: the caller must reselect.
+                    changed = true;
                 }
             }
         }

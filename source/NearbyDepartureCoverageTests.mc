@@ -581,3 +581,25 @@ function testNearbyEqualDistanceStopsDoNotCoverEachOther(logger as Logger) as Bo
         "a strictly farther stop is covered by either");
     return true;
 }
+
+(:test, :nearby)
+function testNearbyLapsingKeyIsReportedAsAChange(logger as Logger) as Boolean {
+    var now = Time.now().value();
+    var city = NearbyDepartureCoverage.keys(NearbyDepartureCoverageTestData.data("8", "City"))
+        as Array;
+    var airport = NearbyDepartureCoverage.keys(
+        NearbyDepartureCoverageTestData.data("9", "Airport")) as Array;
+    var provider = [2001, 1l, null, true, null, null,
+        {} as Dictionary<String, Number>, false] as Array;
+    NearbyDepartureCoverage.mergeKeys(provider, [city[0], airport[0]] as Array,
+        {city[0] => now + 100, airport[0] => now + 1000} as Dictionary);
+    Test.assertMessage(!NearbyDepartureCoverage.mergeKeys(provider, airport,
+        {airport[0] => now + 1000} as Dictionary), "nothing lapsed, nothing new");
+    var index = provider[6] as Dictionary;
+    index[city[0]] = now - 1;
+    Test.assertMessage(NearbyDepartureCoverage.mergeKeys(provider, airport,
+        {airport[0] => now + 1000} as Dictionary),
+        "an Airport-only response after City has left reports the lapse so pages are reselected");
+    Test.assertEqualMessage(1, (provider[2] as Array).size(), "only the live key remains");
+    return true;
+}
