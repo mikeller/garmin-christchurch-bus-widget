@@ -6,7 +6,8 @@ import Toybox.System;
 import Toybox.Time;
 
 // A single outstanding tile per reader. The callback receives (result, context,
-// stale); context borrows the tile's rows and optional validated service data.
+// stale); context is the validated tile dictionary, or null when no tile is
+// available.
 (:nearby)
 class ChristchurchBusTileReader {
     static const READY = 0;
