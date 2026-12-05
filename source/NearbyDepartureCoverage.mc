@@ -9,6 +9,13 @@ class NearbyDepartureCoverage {
     static const MAX_SESSION_KEYS = 32;
 
     static function keys(data as Dictionary?) as Array? {
+        var parsed = parse(data);
+        return parsed == null ? null : (parsed as Array)[0] as Array;
+    }
+
+    // [keys, departure epoch by key] for the live visits of a usable response,
+    // or null. The epoch is the latest departure seen for that key.
+    private static function parse(data as Dictionary?) as Array? {
         if (data == null || data["ErrorCondition"] != null) {
             return null;
         }
@@ -18,7 +25,7 @@ class NearbyDepartureCoverage {
             return null;
         }
         var result = [] as Array;
-        var seen = {} as Dictionary<String, Boolean>;
+        var seen = {} as Dictionary<String, Number>;
         for (var i = 0; i < (visits as Array).size(); i++) {
             NearbyWorkCount.iteration();
             NearbyWorkCount.visit();
@@ -40,11 +47,13 @@ class NearbyDepartureCoverage {
             if (line.length() == 0 || destination.length() == 0) {
                 return null;
             }
+            var epoch = 0;
             try {
                 var departureTime = Utils.parseIsoDate(departure as String);
                 if (departureTime == null) {
                     return null;
                 }
+                epoch = (departureTime as Time.Moment).value();
                 // The display omits departed visits. They must not supply a
                 // unique key that keeps an otherwise redundant stop visible,
                 // nor cover another stop that still has live departures.
@@ -58,14 +67,16 @@ class NearbyDepartureCoverage {
             // field remains unambiguous. Do not case-fold or truncate names.
             var key = line.length().toString() + ":" + line + destination;
             if (!seen.hasKey(key)) {
-                seen[key] = true;
+                seen[key] = epoch;
                 result.add(key);
+            } else if (epoch > seen[key]) {
+                seen[key] = epoch;
             }
         }
         // A valid response containing only departed visits is equivalent to
         // no live coverage. Keep the stop rather than treating an empty key
         // set as proof that another stop covers it.
-        return result.size() == 0 ? null : result;
+        return result.size() == 0 ? null : [result, seen] as Array;
     }
 
     // Monkey C String has no trim(). Keep the source fields unchanged, and
@@ -95,17 +106,17 @@ class NearbyDepartureCoverage {
                 return overflow(entry);
             }
         }
-        var fresh = keys(data);
+        var fresh = parse(data);
         if (fresh == null) {
             // An invalid, empty or error response cannot substantiate even
             // previously observed coverage for this stop. Retain it until
             // a valid response supplies keys again.
             var hadKeys = entry[2] != null;
             entry[2] = null;
-            entry[6] = {} as Dictionary<String, Boolean>;
+            entry[6] = {} as Dictionary<String, Number>;
             return hadKeys;
         }
-        return mergeInto(entry, fresh);
+        return mergeKeys(entry, (fresh as Array)[0] as Array, (fresh as Array)[1] as Dictionary);
     }
 
     // A cache-hit callback may fire synchronously during page construction.
@@ -146,36 +157,69 @@ class NearbyDepartureCoverage {
 
     private static function overflow(entry as Array) as Boolean {
         entry[2] = null;
-        entry[6] = {} as Dictionary<String, Boolean>;
+        entry[6] = {} as Dictionary<String, Number>;
         entry[7] = true;
         return true;
     }
 
+    // Entry index 6 maps each accumulated key to the epoch at which its latest
+    // observed departure leaves; a key covers another stop only until then.
+    // A key without a recorded time (a hand-built entry) does not expire.
+    static const NO_EXPIRY = 2147483647;
+
+    private static function liveUntil(index as Dictionary<String, Number>?, key as String) as Number {
+        return index != null && (index as Dictionary).hasKey(key) ?
+            (index as Dictionary)[key] as Number : NO_EXPIRY;
+    }
+
     // Merge only completed responses; a no-info response cannot revoke
     // already observed keys unless the response exceeds the safety bound.
+    // Keys whose departures have all left are dropped first: they no longer
+    // cover anything, so they must not keep occupying the session cap either.
+    // A key seen again with a later departure covers until that departure.
     static function mergeInto(entry as Array, fresh as Array?) as Boolean {
+        return mergeKeys(entry, fresh, null);
+    }
+
+    static function mergeKeys(entry as Array, fresh as Array?, times as Dictionary?) as Boolean {
         if (fresh == null || entry[7] == true) {
             return false;
         }
+        var now = Time.now().value();
         var changed = false;
-        var accumulated = entry[2] as Array?;
-        var index = entry[6] as Dictionary<String, Boolean>;
-        if (accumulated == null) {
-            accumulated = [] as Array;
-            entry[2] = accumulated;
+        var old = entry[2] as Array?;
+        var index = entry[6] as Dictionary<String, Number>;
+        var accumulated = [] as Array;
+        var kept = {} as Dictionary<String, Number>;
+        if (old != null) {
+            for (var o = 0; o < (old as Array).size(); o++) {
+                NearbyWorkCount.iteration();
+                var oldKey = (old as Array)[o] as String;
+                var until = liveUntil(index, oldKey);
+                if (until >= now) {
+                    accumulated.add(oldKey);
+                    kept[oldKey] = until;
+                }
+            }
         }
         for (var i = 0; i < (fresh as Array).size(); i++) {
             NearbyWorkCount.iteration();
             var key = (fresh as Array)[i] as String;
-            if (!index.hasKey(key)) {
-                if ((accumulated as Array).size() >= MAX_SESSION_KEYS) {
+            var until = times != null && (times as Dictionary).hasKey(key) ?
+                (times as Dictionary)[key] as Number : NO_EXPIRY;
+            if (!kept.hasKey(key)) {
+                if (accumulated.size() >= MAX_SESSION_KEYS) {
                     return overflow(entry);
                 }
-                index[key] = true;
-                (accumulated as Array).add(key);
+                accumulated.add(key);
+                kept[key] = until;
                 changed = true;
+            } else if ((kept[key] as Number) < until) {
+                kept[key] = until;
             }
         }
+        entry[2] = accumulated;
+        entry[6] = kept;
         return changed;
     }
 
@@ -199,6 +243,7 @@ class NearbyDepartureCoverage {
         if (limit > 8) {
             limit = 8;
         }
+        var now = Time.now().value();
         var covered = {} as Dictionary<String, Boolean>;
         var considered = 0;
         var folded = {} as Dictionary<Number, Boolean>;
@@ -213,6 +258,8 @@ class NearbyDepartureCoverage {
             var candidateKeys = entry[2] as Array?;
             var allCovered = candidateKeys != null && (candidateKeys as Array).size() > 0 &&
                 entry[7] != true;
+            var candidateIndex = entry[6] as Dictionary<String, Number>?;
+            var liveKeys = 0;
             if (candidateKeys != null) {
                 for (var f = 0; f < favourites.size(); f++) {
                     NearbyWorkCount.iteration();
@@ -221,23 +268,35 @@ class NearbyDepartureCoverage {
                         folded[f] != true) {
                         var provider = favourite[2] as Array?;
                         if (provider != null && favourite[7] != true) {
-                            add(covered, provider as Array);
+                            add(covered, provider as Array,
+                                favourite[6] as Dictionary<String, Number>?, now);
                         }
                         folded[f] = true;
                     }
                 }
                 for (var k = 0; k < (candidateKeys as Array).size(); k++) {
                     NearbyWorkCount.iteration();
-                    if (!covered.hasKey((candidateKeys as Array)[k] as String)) {
+                    var candidateKey = (candidateKeys as Array)[k] as String;
+                    // A key whose departure has left is not a service this
+                    // stop still offers, so it needs no cover (and cannot
+                    // make the stop redundant on its own).
+                    if (liveUntil(candidateIndex, candidateKey) < now) {
+                        continue;
+                    }
+                    liveKeys++;
+                    if (!covered.hasKey(candidateKey)) {
                         allCovered = false;
                         break;
                     }
+                }
+                if (liveKeys == 0) {
+                    allCovered = false;
                 }
             }
             if (!allCovered) {
                 selected.add(entry);
                 if (candidateKeys != null && entry[7] != true) {
-                    add(covered, candidateKeys as Array);
+                    add(covered, candidateKeys as Array, candidateIndex, now);
                 }
             } else {
                 dropped.add(entry);
@@ -246,10 +305,15 @@ class NearbyDepartureCoverage {
         return [selected, dropped];
     }
 
-    private static function add(covered as Dictionary<String, Boolean>, keys as Array) as Void {
+    // Only a key whose latest observed departure has not yet left covers.
+    private static function add(covered as Dictionary<String, Boolean>, keys as Array,
+                                index as Dictionary<String, Number>?, now as Number) as Void {
         for (var i = 0; i < keys.size(); i++) {
             NearbyWorkCount.iteration();
-            covered[keys[i] as String] = true;
+            var key = keys[i] as String;
+            if (liveUntil(index, key) >= now) {
+                covered[key] = true;
+            }
         }
     }
 }

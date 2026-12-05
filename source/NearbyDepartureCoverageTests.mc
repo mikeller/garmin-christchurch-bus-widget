@@ -482,3 +482,75 @@ function testNearbyResponseWiringDefersCachedKeys(logger as Logger) as Boolean {
         favourites, 1).size(), "overflow restores formerly suppressed stop");
     return true;
 }
+
+(:test, :nearby)
+function testNearbyCoverageLapsesWhenTheDepartureHasLeft(logger as Logger) as Boolean {
+    var now = Time.now().value();
+    var city = NearbyDepartureCoverage.keys(NearbyDepartureCoverageTestData.data("8", "City"))
+        as Array;
+    var airport = NearbyDepartureCoverage.keys(
+        NearbyDepartureCoverageTestData.data("9", "Airport")) as Array;
+    var candidate = NearbyDepartureCoverageTestData.prepare(
+        [[1002, 4l, NearbyDepartureCoverageTestData.data("8", "City"), false]] as Array);
+    var provider = [2001, 1l, null, true, null, null,
+        {} as Dictionary<String, Number>, false] as Array;
+
+    var times = {city[0] => now + 120} as Dictionary;
+    Test.assertMessage(NearbyDepartureCoverage.mergeKeys(provider, city, times), "key observed");
+    Test.assertEqualMessage(0,
+        (NearbyDepartureCoverage.split(candidate, [provider], 1)[0] as Array).size(),
+        "a key whose departure is still ahead covers");
+
+    // The provider later reports only another service. Its earlier departure
+    // has now left, so it can no longer hide a stop that still offers it.
+    var providerIndex = provider[6] as Dictionary;
+    providerIndex[city[0]] = now - 1;
+    Test.assertMessage(NearbyDepartureCoverage.mergeKeys(provider, airport,
+        {airport[0] => now + 300} as Dictionary), "a new service is observed");
+    Test.assertEqualMessage(1, (provider[2] as Array).size(),
+        "the departed key is dropped, not accumulated");
+    Test.assertEqualMessage(1,
+        (NearbyDepartureCoverage.split(candidate, [provider], 1)[0] as Array).size(),
+        "a departed key cannot hide a farther stop with a live departure");
+
+    // Keys that have not left are still accumulated, so a service that drops
+    // out of the latest window while its departure is ahead keeps covering.
+    Test.assertMessage(NearbyDepartureCoverage.mergeKeys(provider, city,
+        {city[0] => now + 60} as Dictionary), "service seen again");
+    Test.assertMessage(NearbyDepartureCoverage.mergeKeys(provider, [] as Array, null) == false,
+        "an empty set of keys changes nothing");
+    Test.assertEqualMessage(2, (provider[2] as Array).size(), "live keys are accumulated");
+    Test.assertEqualMessage(0,
+        (NearbyDepartureCoverage.split(candidate, [provider], 1)[0] as Array).size(),
+        "a live accumulated key covers");
+
+    // A candidate whose own departure has left offers nothing to cover.
+    var leaving = [1003, 9l, null, false, null, null,
+        {} as Dictionary<String, Number>, false] as Array;
+    NearbyDepartureCoverage.mergeKeys(leaving, city, {city[0] => now - 5} as Dictionary);
+    Test.assertEqualMessage(1,
+        (NearbyDepartureCoverage.split([leaving] as Array, [provider], 1)[0] as Array).size(),
+        "a candidate with no live key stays visible");
+    return true;
+}
+
+(:test, :nearby)
+function testNearbyDepartedKeysDoNotCountTowardsTheSessionCap(logger as Logger) as Boolean {
+    var now = Time.now().value();
+    var provider = [2001, 1l, null, true, null, null,
+        {} as Dictionary<String, Number>, false] as Array;
+    var old = [] as Array;
+    var times = {} as Dictionary;
+    for (var i = 0; i < NearbyDepartureCoverage.MAX_SESSION_KEYS; i++) {
+        old.add("old" + i);
+        times["old" + i] = now - 10;
+    }
+    // Direct set-up: keys that have all left, filling the cap.
+    provider[2] = old;
+    provider[6] = times;
+    Test.assertMessage(NearbyDepartureCoverage.mergeKeys(provider, ["new"] as Array,
+        {"new" => now + 60} as Dictionary), "a new key replaces departed ones");
+    Test.assertMessage(provider[7] != true, "no overflow from departed keys");
+    Test.assertEqualMessage(1, (provider[2] as Array).size(), "only the live key remains");
+    return true;
+}
