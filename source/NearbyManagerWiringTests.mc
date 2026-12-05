@@ -264,6 +264,52 @@ function testLapsedCoverageIsReselectedWithoutAResponse(logger as Logger) as Boo
 }
 
 (:test, :nearby)
+function testCompletedResponseReachesAStopInTheHistory(logger as Logger) as Boolean {
+    var previous = Properties.getValue("nearbyEnabled");
+    var previousCount = Properties.getValue("nearbyStopsToShow");
+    var manager = null as ChristchurchBusViewManager?;
+    try {
+        Properties.setValue("nearbyEnabled", false);
+        manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        Properties.setValue("nearbyEnabled", true);
+        Properties.setValue("nearbyStopsToShow", 1);
+        var location = new NearbyBudgetLocation();
+        manager.benchSetup([] as Array<Dictionary>, location);
+        var tile = {"v" => 1, "g" => "2026-11-20", "s" => [
+            [1001, -4349999, 17260000, "A"], [1002, -4349995, 17260000, "B"],
+            [1003, -4349990, 17260000, "C"], [1004, -4349980, 17260000, "D"],
+            [1005, -4349970, 17260000, "E"]]} as Dictionary;
+        manager.onTile(ChristchurchBusTileReader.READY, tile, false);
+        var first = manager.benchCandidateState(1001) as Array;
+        var oldKeys = NearbyDepartureCoverage.keys(
+            NearbyDepartureCoverageTestData.data("8", "City")) as Array;
+        first[2] = oldKeys;
+        first[8] = true;
+        location.moveTo(-4349960, 17260000);
+        manager.onTile(ChristchurchBusTileReader.READY, tile, false);
+        Test.assertMessage(manager.benchCandidateState(1001) == null, "the stop is in the history");
+        // A response for it completes while it is outside the shortlist.
+        var reader = manager.benchReader();
+        reader.markRunning(1001);
+        manager.onBusDataReady(NearbyDepartureCoverageTestData.data("9", "Airport"),
+            1001, true, false);
+        reader.finish(1001);
+        location.moveTo(-4350000, 17260000);
+        manager.onTile(ChristchurchBusTileReader.READY, tile, false);
+        var back = manager.benchCandidateState(1001) as Array;
+        Test.assertEqualMessage(2, (back[2] as Array).size(),
+            "the stop returns with the key from the response as well as the old one");
+    } finally {
+        if (manager != null) {
+            manager.stop();
+        }
+        Properties.setValue("nearbyEnabled", previous);
+        Properties.setValue("nearbyStopsToShow", previousCount);
+    }
+    return true;
+}
+
+(:test, :nearby)
 function testObservedCoverageSurvivesLeavingAndReturningToTheShortlist(logger as Logger) as Boolean {
     var previous = Properties.getValue("nearbyEnabled");
     var previousCount = Properties.getValue("nearbyStopsToShow");

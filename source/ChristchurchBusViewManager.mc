@@ -957,6 +957,12 @@ class ChristchurchBusViewManager {
         if (completed && candidateInFlight == handle) {
             candidateInFlight = null;
         }
+        // A stop that has left the shortlist keeps its observed keys in the
+        // history. A completed response for it, including a failure that
+        // invalidates the keys, must reach that row too, or the stop would
+        // come back with its old keys and be skipped by the cache seed.
+        NearbyDepartureCoverage.observeResponse(departureHistory, [] as Array,
+            handle, data, completed, stale, reader.isRunning(handle));
         if (!NearbyDepartureCoverage.observeResponse(departureCandidates,
             departureFavourites, handle, data, completed, stale,
             reader.isRunning(handle))) {
