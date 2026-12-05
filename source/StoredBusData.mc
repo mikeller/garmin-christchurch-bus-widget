@@ -95,7 +95,10 @@ class StoredBusData {
             return false;
         }
         var data = value as Dictionary;
-        if (!(data["ValidUntil"] instanceof String)) {
+        // An expiry that cannot be parsed would be treated as stale yet still
+        // returned by an expiry-ignoring read, so reject it here.
+        if (!(data["ValidUntil"] instanceof String) ||
+            Utils.parseIsoDate(data["ValidUntil"] as String) == null) {
             return false;
         }
         var visits = data["MonitoredStopVisit"];

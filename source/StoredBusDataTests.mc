@@ -36,6 +36,15 @@ function testStoredBusDataUpgradeValidation(logger as Logger) as Boolean {
     }), "reject old or malformed visits");
     Test.assertMessage(!StoredBusData.validDeparture({"ValidUntil" => 42}),
         "reject invalid expiry shape");
+    var oneVisit = [{"ExpectedDepartureTime" => "2026-11-15T19:30:00+13:00",
+        "VehicleAtStop" => false, "PublishedLineName" => "8",
+        "DestinationName" => "Lyttelton"}] as Array;
+    Test.assertMessage(!StoredBusData.validDeparture({"ValidUntil" => "soon",
+        "MonitoredStopVisit" => oneVisit}), "reject unparsable expiry");
+    Test.assertMessage(!StoredBusData.validDeparture({"ValidUntil" => "2026-13-15T19:31:20+13:00",
+        "MonitoredStopVisit" => oneVisit}), "reject impossible expiry date");
+    Test.assertMessage(StoredBusData.validDeparture({"ValidUntil" => "2026-11-15T19:31:20.5Z",
+        "MonitoredStopVisit" => oneVisit}), "accept fractional expiry");
     return true;
 }
 
