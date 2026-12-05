@@ -170,3 +170,31 @@ function testResponseCallbackAcceptsTheTwoArgumentFailureCall(logger as Logger) 
     Test.assertMessage(probe.stale, "offline icon");
     return true;
 }
+
+(:test)
+function testAbandonedOrRepeatedCallbackIsIgnored(logger as Logger) as Boolean {
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    var probe = new DepartureReaderProbe();
+    var request = new DepartureRequest(new ChristchurchBusDataReader(), {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+        "existingConnectionProblem" => false,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Test.assertMessage(request.abandon(), "first abandon owns the request");
+    Test.assertMessage(!request.abandon(), "second abandon does not");
+    request.onReceive(-104, null);
+    Test.assertEqualMessage(0, probe.calls, "a late callback for an abandoned request is ignored");
+
+    request = new DepartureRequest(new ChristchurchBusDataReader(), {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+        "existingConnectionProblem" => false,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    request.onReceive(-104, null);
+    request.onReceive(-104, null);
+    Test.assertEqualMessage(1, probe.calls, "a repeated callback is delivered once");
+    Test.assertMessage(!request.abandon(), "a completed request cannot be abandoned");
+    return true;
+}

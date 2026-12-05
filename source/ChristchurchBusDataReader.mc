@@ -95,6 +95,11 @@ class ChristchurchBusDataReader {
             // into a permanent user-facing network failure.
             Communications.makeWebRequest(baseUrl + DATA_PATH, params, options, request.method(:onReceive));
         } catch (e) {
+            if (!request.abandon()) {
+                // The platform already delivered the response (and released
+                // this request's slot) before the call threw.
+                return true;
+            }
             NearbyRequestSlots.release();
             requestIsRunning[handle] = false;
             concurrentRequestCount--;
@@ -270,6 +275,9 @@ class ChristchurchBusDataReader {
 class DepartureRequest {
     private var reader as ChristchurchBusDataReader;
     private var context as Dictionary<String, String or Method or Number or Boolean>;
+    // True until the response arrives or the request is abandoned. A late or
+    // repeated platform callback must not release a slot it does not own.
+    private var active as Boolean = true;
 
     function initialize(reader as ChristchurchBusDataReader,
                         context as Dictionary<String, String or Method or Number or Boolean>) {
@@ -277,7 +285,19 @@ class DepartureRequest {
         self.context = context;
     }
 
+    // Returns true when the request was still active.
+    function abandon() as Boolean {
+        var wasActive = active;
+        active = false;
+        return wasActive;
+    }
+
     function onReceive(responseCode as Number, data as Dictionary?) as Void {
+        if (!active) {
+            Utils.log("Ignoring a late response for handle: " + context["handle"]);
+            return;
+        }
+        active = false;
         reader.onReceiveData(responseCode, data, context);
     }
 }
