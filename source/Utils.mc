@@ -55,6 +55,10 @@ class Utils {
             // skip over to time zone
             var tz = 0;
             if (".".equals(suffix.substring(tz, tz + 1))) {
+                // Step over the decimal point, then require at least one
+                // fractional digit before the time zone.
+                tz++;
+                var digits = 0;
                 while (tz < suffix.length()) {
                     var first = suffix.substring(tz, tz + 1) as String;
                     if ("-+Z".find(first) != null) {
@@ -64,6 +68,10 @@ class Utils {
                         return null;
                     }
                     tz++;
+                    digits++;
+                }
+                if (digits == 0) {
+                    return null;
                 }
             }
 
