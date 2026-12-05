@@ -90,7 +90,7 @@ function testNearbyManagerResponseAndRecheckWiring(logger as Logger) as Boolean 
         "favourite selected before nearby list");
     Test.assertEqualMessage(2, manager.benchNearbyCount(), "two nearby pages");
     var reader = manager.benchReader();
-    var shared = {"MonitoredStopVisit" => [
+    var shared = {"ValidUntil" => "2030-11-20T12:00:00Z", "MonitoredStopVisit" => [
         {"PublishedLineName" => " 8 ", "DestinationName" => " City ",
          "ExpectedDepartureTime" => "2030-11-20T12:00:00Z"}]}
         as Dictionary<String, String or Array>;
@@ -120,7 +120,7 @@ function testNearbyManagerResponseAndRecheckWiring(logger as Logger) as Boolean 
         "navigation continues within nearby list");
     Test.assertEqualMessage(1, reader.recheckCount,
         "navigation cannot start a second recheck while one is in flight");
-    var distinct = {"MonitoredStopVisit" => [
+    var distinct = {"ValidUntil" => "2030-11-20T12:00:00Z", "MonitoredStopVisit" => [
         {"PublishedLineName" => "9", "DestinationName" => "Airport",
          "ExpectedDepartureTime" => "2030-11-20T12:00:00Z"}]}
         as Dictionary<String, String or Array>;
@@ -146,8 +146,9 @@ function testNearbyManagerResponseAndRecheckWiring(logger as Logger) as Boolean 
             "ExpectedDepartureTime" => "2030-11-20T12:00:00Z"});
     }
     reader.markRunning(1001);
-    manager.onBusDataReady({"MonitoredStopVisit" => oversized}
-        as Dictionary<String, String or Array>, 1001, true, false);
+    manager.onBusDataReady({"ValidUntil" => "2030-11-20T12:00:00Z",
+        "MonitoredStopVisit" => oversized} as Dictionary<String, String or Array>,
+        1001, true, false);
     reader.finish(1001);
     var state = manager.benchCandidateState(1001) as Array;
     Test.assertMessage(state[7] == true && state[2] == null,

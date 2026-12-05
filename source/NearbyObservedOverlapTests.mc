@@ -71,7 +71,8 @@ class NearbyOverlapFixture {
                     ((seconds % 3600) / 60).format("%02d") + ":" +
                     (seconds % 60).format("%02d") + "Z"});
         }
-        return {"MonitoredStopVisit" => visits} as Dictionary;
+        return {"ValidUntil" => "2030-11-20T12:00:00Z",
+            "MonitoredStopVisit" => visits} as Dictionary;
     }
 
     // [id, distance squared (metres squared stand in for the scaled value)]

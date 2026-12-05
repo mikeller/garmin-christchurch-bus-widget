@@ -122,11 +122,24 @@ class NearbyDepartureCoverage {
                 var entry = entries[i] as Array;
                 if (entry[0] == id) {
                     entry[8] = true;
-                    return observe(entry, stale ? null : data);
+                    return observe(entry, stale || expired(data) ? null : data);
                 }
             }
         }
         return false;
+    }
+
+    // A response whose own validity has already ended is not live data, even
+    // when the service delivered it just now (for example with a skewed
+    // clock): a fresh-only cache read would reject it as well. Treat it like a
+    // stale one, so it cannot establish coverage. A missing or unparsable
+    // ValidUntil is also treated as expired.
+    private static function expired(data as Dictionary?) as Boolean {
+        if (data == null || !(data["ValidUntil"] instanceof String)) {
+            return true;
+        }
+        var until = Utils.parseIsoDate(data["ValidUntil"] as String);
+        return until == null || (until as Time.Moment).lessThan(Time.now());
     }
 
     private static function overflow(entry as Array) as Boolean {

@@ -5,7 +5,7 @@ import Toybox.Time;
 (:debug, :nearby)
 class NearbyDepartureCoverageTestData {
     static function data(line as String, destination as String) as Dictionary {
-        return {"MonitoredStopVisit" => [
+        return {"ValidUntil" => "2030-11-20T12:00:00Z", "MonitoredStopVisit" => [
             {"PublishedLineName" => line, "DestinationName" => destination,
              "ExpectedDepartureTime" => "2030-11-20T12:00:00Z"}
         ]} as Dictionary;
@@ -432,13 +432,28 @@ function testNearbyResponseWiringDefersCachedKeys(logger as Logger) as Boolean {
     Test.assertMessage(NearbyDepartureCoverage.observeResponse(candidates,
         favourites, 2001, data, true, false, true),
         "valid new provider response restores coverage");
+    var expiredResponse = NearbyDepartureCoverageTestData.data("9", "Airport");
+    expiredResponse["ValidUntil"] = "2020-11-20T12:00:00Z";
+    Test.assertMessage(NearbyDepartureCoverage.observeResponse(candidates,
+        favourites, 2001, expiredResponse, true, false, true),
+        "an expired response revokes the favourite's keys like a stale one");
+    Test.assertMessage(favourite[2] == null, "an expired response establishes no coverage");
+    var undated = NearbyDepartureCoverageTestData.data("8", "City");
+    undated.remove("ValidUntil");
+    Test.assertMessage(!NearbyDepartureCoverage.observeResponse(candidates,
+        favourites, 2001, undated, true, false, true),
+        "a response without ValidUntil establishes no coverage");
+    Test.assertMessage(NearbyDepartureCoverage.observeResponse(candidates,
+        favourites, 2001, data, true, false, true),
+        "an unexpired response is eligible again");
     var oversized = [] as Array;
     for (var i = 0; i <= NearbyDepartureCoverage.MAX_VISITS; i++) {
         oversized.add({"PublishedLineName" => "8", "DestinationName" => "City",
             "ExpectedDepartureTime" => "2030-11-20T12:00:00Z"});
     }
     Test.assertMessage(NearbyDepartureCoverage.observeResponse(candidates,
-        favourites, 2001, {"MonitoredStopVisit" => oversized} as Dictionary,
+        favourites, 2001, {"ValidUntil" => "2030-11-20T12:00:00Z",
+            "MonitoredStopVisit" => oversized} as Dictionary,
         true, false, true), "oversized live response invalidates favourite coverage");
     Test.assertMessage(favourite[7] == true && favourite[2] == null,
         "overflow leaves favourite unknown for this session");
