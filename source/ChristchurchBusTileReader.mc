@@ -29,6 +29,21 @@ class ChristchurchBusTileReader {
     private var memoKey as String?;
     private var memoTile as Dictionary?;
     private var memoAt as Number = 0;
+    private var memoSource as String?;
+
+    // The base URL tiles are requested from: the custom URL when set, else
+    // the default. A trailing '/' is dropped so both spellings are one source.
+    static function currentSource() as String {
+        var base = ChristchurchBusAppProperties.getCustomTilesUrl();
+        if (base == null) {
+            return DEFAULT_URL;
+        }
+        var text = base as String;
+        if (text.length() > 0 && "/".equals(text.substring(text.length() - 1, text.length()))) {
+            text = text.substring(0, text.length() - 1);
+        }
+        return text;
+    }
 
     function getFailureCode() as Number {
         return failureCode;
@@ -147,16 +162,9 @@ class ChristchurchBusTileReader {
         if (stale != null) {
             deliver(callback, READY, stale, true);
         }
-        var base = ChristchurchBusAppProperties.getCustomTilesUrl();
-        if (base == null) {
-            base = DEFAULT_URL;
-        }
-        // Both a bare base and one ending in '/' form the same URL.
-        if ((base as String).length() > 0 && "/".equals((base as String).substring((base as String).length() - 1, (base as String).length()))) {
-            base = (base as String).substring(0, (base as String).length() - 1);
-        }
+        var base = currentSource();
         try {
-            Communications.makeWebRequest((base as String) + "/t/" + ty + "/" + tx + ".json",
+            Communications.makeWebRequest(base + "/t/" + ty + "/" + tx + ".json",
                 null, { :method => Communications.HTTP_REQUEST_METHOD_GET,
                         :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
                 method(:onReceiveTile));
@@ -224,8 +232,9 @@ class ChristchurchBusTileReader {
     function readCache(key as String, allowExpired as Boolean) as Dictionary? {
         try {
             var now = Time.now().value();
+            var source = currentSource();
             if (INDEX_KEY.equals(indexKey) && memoKey != null && (memoKey as String).equals(key) &&
-                memoTile != null && now >= memoAt &&
+                memoTile != null && source.equals(memoSource) && now >= memoAt &&
                 (allowExpired || now - memoAt < TTL_SECONDS)) {
                 return memoTile;
             }
@@ -247,11 +256,19 @@ class ChristchurchBusTileReader {
                 }
                 return null;
             }
+            // A tile stored from another source (a changed custom URL, or a
+            // record from before the source was kept) is not this source's.
+            // Leave it in place: it is replaced when this source's tile is
+            // fetched, and it is still valid if the setting is changed back.
+            if (!source.equals(data["src"])) {
+                return null;
+            }
             if (!allowExpired && (Time.now().value() - (fetched as Number) >= TTL_SECONDS ||
                                    Time.now().value() < (fetched as Number))) {
                 return null;
             }
             memoKey = key;
+            memoSource = source;
             memoTile = tile as Dictionary;
             memoAt = fetched as Number;
             return tile as Dictionary;
@@ -265,7 +282,8 @@ class ChristchurchBusTileReader {
     function cachedRowsFor(stopId as Number) as Array? {
         NearbyWorkCount.title();
         try {
-            if (INDEX_KEY.equals(indexKey) && memoTile != null && Time.now().value() >= memoAt &&
+            if (INDEX_KEY.equals(indexKey) && memoTile != null &&
+                currentSource().equals(memoSource) && Time.now().value() >= memoAt &&
                 Time.now().value() - memoAt < TTL_SECONDS) {
                 var memoRows = (memoTile as Dictionary)["s"] as Array;
                 for (var m = 0; m < memoRows.size(); m++) {
@@ -329,7 +347,8 @@ class ChristchurchBusTileReader {
                 }
             }
             storeCacheValue(storageKey, {
-                "at" => Time.now().value(), "g" => tile["g"], "tile" => tile
+                "at" => Time.now().value(), "g" => tile["g"], "tile" => tile,
+                "src" => currentSource()
             } as PropertyValueType);
             keys.add(key);
             try {

@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.Test;
 import Toybox.Application;
+import Toybox.Application.Properties;
 import Toybox.Application.Storage;
 import Toybox.System;
 
@@ -238,5 +239,44 @@ function testStaleTileCallbackNeedsAFreeRequestSlot(logger as Logger) as Boolean
     Test.assertMessage(!reader.isPending(), "nothing pending");
     Storage.deleteValue("nearby:7777,8889");
     Storage.deleteValue("nearby:test-index");
+    return true;
+}
+
+(:test, :nearby)
+function testTileCacheIsTiedToItsSource(logger as Logger) as Boolean {
+    var reader = new ChristchurchBusTileReader();
+    reader.useTestIndex();
+    var previousUrl = Properties.getValue("customTilesUrl");
+    try {
+        Properties.setValue("customTilesUrl", "");
+        Storage.deleteValue("nearby:test-index");
+        Storage.deleteValue("nearby:test-source");
+        reader.writeCache("test-source", ChristchurchBusTileTestData.tile());
+        Test.assertMessage(reader.readCache("test-source", false) != null, "default source");
+        Properties.setValue("customTilesUrl", "https://example.invalid/tiles/");
+        Test.assertMessage(reader.readCache("test-source", false) == null,
+            "a tile from the default source is not served for a custom source");
+        Test.assertMessage(reader.readCache("test-source", true) == null,
+            "nor as an offline stale tile");
+        Test.assertMessage(reader.cachedRowsFor(53090) == null, "nor as title rows");
+        Test.assertMessage(Storage.getValue("nearby:test-source") != null,
+            "the record is kept for the source it belongs to");
+        reader.writeCache("test-source", ChristchurchBusTileTestData.tile());
+        Test.assertMessage(reader.readCache("test-source", false) != null, "custom source");
+        Properties.setValue("customTilesUrl", "https://example.invalid/tiles");
+        Test.assertMessage(reader.readCache("test-source", false) != null,
+            "a trailing slash names the same source");
+        Test.assertEqualMessage("https://example.invalid/tiles",
+            ChristchurchBusTileReader.currentSource(), "normalised source");
+        Properties.setValue("customTilesUrl", "");
+        Test.assertEqualMessage(ChristchurchBusTileReader.DEFAULT_URL,
+            ChristchurchBusTileReader.currentSource(), "default source name");
+        Test.assertMessage(reader.readCache("test-source", false) == null,
+            "back on the default source the custom tile is not served");
+    } finally {
+        Properties.setValue("customTilesUrl", previousUrl);
+        Storage.deleteValue("nearby:test-source");
+        Storage.deleteValue("nearby:test-index");
+    }
     return true;
 }

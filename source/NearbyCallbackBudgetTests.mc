@@ -98,7 +98,8 @@ function testNearbyCachedTileCallbackWorkBudget56Stops(logger as Logger) as Bool
         "i" => indexes, "p" => [] as Array} as Dictionary;
     var tileId = NearbyStopMaths.tileId(-4350000, 17260000);
     Storage.setValue("nearby:" + tileId[0] + "," + tileId[1],
-        {"at" => Time.now().value(), "g" => tile["g"], "tile" => tile} as PropertyValueType);
+        {"at" => Time.now().value(), "g" => tile["g"], "tile" => tile,
+         "src" => ChristchurchBusTileReader.currentSource()} as PropertyValueType);
     Storage.setValue("nearby:tiles", [tileId[0] + "," + tileId[1]] as PropertyValueType);
     Test.assertMessage(ChristchurchBusTileReader.validTile(tile), "56-stop tile valid");
     manager.benchSetup(favourites, new NearbyBudgetLocation());
