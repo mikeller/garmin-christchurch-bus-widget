@@ -31,14 +31,13 @@ class DepartureReaderProbe {
 class DepartureReaderHarness {
     static const STOP = 99998;
 
-    static function receive(code as Number, body as Dictionary?, existingProblem as Boolean,
+    static function receive(code as Number, body as Dictionary?,
                             probe as DepartureReaderProbe) as Void {
         var reader = new ChristchurchBusDataReader();
         reader.onReceiveData(code, body, {
             "callback" => probe.method(:onData),
             "stopId" => STOP,
             "handle" => STOP,
-            "existingConnectionProblem" => existingProblem,
         } as Dictionary<String, String or Method or Number or Boolean>);
     }
 
@@ -77,9 +76,9 @@ function testDepartureFailureClassification(logger as Logger) as Boolean {
 function testRejectedKeyIsNotANetworkFailure(logger as Logger) as Boolean {
     Storage.deleteValue(DepartureReaderHarness.STOP);
     var body = {"statusCode" => 401, "message" => "Access denied due to missing subscription key."};
-    for (var existing = 0; existing < 2; existing++) {
+    for (var repeat = 0; repeat < 2; repeat++) {
         var probe = new DepartureReaderProbe();
-        DepartureReaderHarness.receive(401, body as Dictionary, existing == 1, probe);
+        DepartureReaderHarness.receive(401, body as Dictionary, probe);
         Test.assertEqualMessage(1, probe.calls, "one callback");
         Test.assertMessage(probe.completed, "completed");
         Test.assertMessage(!probe.stale, "no offline icon");
@@ -93,13 +92,11 @@ function testRejectedKeyIsNotANetworkFailure(logger as Logger) as Boolean {
 function testTransportFailureStaysOffline(logger as Logger) as Boolean {
     Storage.deleteValue(DepartureReaderHarness.STOP);
     var probe = new DepartureReaderProbe();
-    DepartureReaderHarness.receive(-104, null, false, probe);
+    DepartureReaderHarness.receive(-104, null, probe);
     Test.assertEqualMessage(1, probe.calls, "one callback");
     Test.assertMessage(probe.data == null, "no data");
     Test.assertMessage(probe.stale, "offline icon");
-    probe = new DepartureReaderProbe();
-    DepartureReaderHarness.receive(-104, null, true, probe);
-    Test.assertEqualMessage(0, probe.calls, "already reported offline");
+    Test.assertMessage(probe.completed, "terminal notification");
     return true;
 }
 
@@ -108,7 +105,7 @@ function testServiceFailureKeepsStaleDepartures(logger as Logger) as Boolean {
     ChristchurchBusDataCache.setCachedData(DepartureReaderHarness.STOP,
         DepartureReaderHarness.validCache());
     var probe = new DepartureReaderProbe();
-    DepartureReaderHarness.receive(500, {"message" => "x"} as Dictionary, false, probe);
+    DepartureReaderHarness.receive(500, {"message" => "x"} as Dictionary, probe);
     Storage.deleteValue(DepartureReaderHarness.STOP);
     Test.assertEqualMessage(1, probe.calls, "one callback");
     Test.assertMessage(probe.data != null, "cached data retained");
@@ -121,12 +118,12 @@ function testServiceFailureKeepsStaleDepartures(logger as Logger) as Boolean {
 function testMalformedSuccessIsServiceFailure(logger as Logger) as Boolean {
     Storage.deleteValue(DepartureReaderHarness.STOP);
     var probe = new DepartureReaderProbe();
-    DepartureReaderHarness.receive(200, {"unexpected" => 1} as Dictionary, false, probe);
+    DepartureReaderHarness.receive(200, {"unexpected" => 1} as Dictionary, probe);
     Test.assertEqualMessage(1, probe.calls, "one callback");
     Test.assertMessage(!probe.stale, "not offline");
     Test.assertEqualMessage(DepartureFailure.message(200), probe.description(), "service text");
     probe = new DepartureReaderProbe();
-    DepartureReaderHarness.receive(200, null, false, probe);
+    DepartureReaderHarness.receive(200, null, probe);
     Test.assertMessage(!probe.stale, "empty body is not offline");
     Test.assertEqualMessage(DepartureFailure.message(200), probe.description(), "empty body text");
     return true;
@@ -142,7 +139,7 @@ function testValidResponseIsFresh(logger as Logger) as Boolean {
     };
     var body = {"Siri" => {"ServiceDelivery" => {"StopMonitoringDelivery" => [delivery]}}};
     var probe = new DepartureReaderProbe();
-    DepartureReaderHarness.receive(200, body as Dictionary, true, probe);
+    DepartureReaderHarness.receive(200, body as Dictionary, probe);
     Storage.deleteValue(DepartureReaderHarness.STOP);
     Test.assertEqualMessage(1, probe.calls, "one callback");
     Test.assertMessage(probe.completed && !probe.stale, "fresh");
@@ -158,7 +155,6 @@ function testResponseCallbackAcceptsTheTwoArgumentFailureCall(logger as Logger) 
         "callback" => probe.method(:onData),
         "stopId" => DepartureReaderHarness.STOP,
         "handle" => DepartureReaderHarness.STOP,
-        "existingConnectionProblem" => false,
     } as Dictionary<String, String or Method or Number or Boolean>);
     // On a system-level failure (no phone connection) the platform invokes
     // the response callback with exactly these two arguments, whatever the
@@ -179,7 +175,6 @@ function testAbandonedOrRepeatedCallbackIsIgnored(logger as Logger) as Boolean {
         "callback" => probe.method(:onData),
         "stopId" => DepartureReaderHarness.STOP,
         "handle" => DepartureReaderHarness.STOP,
-        "existingConnectionProblem" => false,
     } as Dictionary<String, String or Method or Number or Boolean>);
     Test.assertMessage(request.abandon(), "first abandon owns the request");
     Test.assertMessage(!request.abandon(), "second abandon does not");
@@ -190,11 +185,30 @@ function testAbandonedOrRepeatedCallbackIsIgnored(logger as Logger) as Boolean {
         "callback" => probe.method(:onData),
         "stopId" => DepartureReaderHarness.STOP,
         "handle" => DepartureReaderHarness.STOP,
-        "existingConnectionProblem" => false,
     } as Dictionary<String, String or Method or Number or Boolean>);
     request.onReceive(-104, null);
     request.onReceive(-104, null);
     Test.assertEqualMessage(1, probe.calls, "a repeated callback is delivered once");
     Test.assertMessage(!request.abandon(), "a completed request cannot be abandoned");
+    return true;
+}
+
+(:test)
+function testEveryFailedRequestCompletes(logger as Logger) as Boolean {
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    var probe = new DepartureReaderProbe();
+    var reader = new ChristchurchBusDataReader();
+    // The second failure on one reader happens while the link is already
+    // known to be down. It must still end the request, or a manager that
+    // re-arms its refresh on completion stops retrying for good.
+    for (var cycle = 0; cycle < 3; cycle++) {
+        reader.onReceiveData(-104, null, {
+            "callback" => probe.method(:onData),
+            "stopId" => DepartureReaderHarness.STOP,
+            "handle" => DepartureReaderHarness.STOP,
+        } as Dictionary<String, String or Method or Number or Boolean>);
+        Test.assertEqualMessage(cycle + 1, probe.calls, "callback in cycle " + cycle);
+        Test.assertMessage(probe.completed && probe.stale, "terminal and stale in cycle " + cycle);
+    }
     return true;
 }

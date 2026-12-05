@@ -74,7 +74,6 @@ class ChristchurchBusDataReader {
             "callback" => callback,
             "stopId" => stopId,
             "handle" => handle,
-            "existingConnectionProblem" => existingConnectionProblem,
         } as Dictionary<String, String or Method or Number or Boolean>);
 
         var options = {
@@ -109,9 +108,10 @@ class ChristchurchBusDataReader {
             // stale-data fallback instead.
             connectionProblem = true;
             Utils.log("Unable to send request for handle: " + handle);
-            if (!existingConnectionProblem) {
-                showStaleData(stopId, handle, true, callback);
-            }
+            // Always send the terminal notification, even when a stale
+            // preview was already shown: the manager re-arms its refresh and
+            // clears its in-flight markers only on a completed callback.
+            showStaleData(stopId, handle, true, callback);
             return true;
         }
 
@@ -222,9 +222,9 @@ class ChristchurchBusDataReader {
             if (payloadAccepted || DepartureFailure.isConnection(responseCode)) {
                 connectionProblem = true;
 
-                if (!(context["existingConnectionProblem"] as Boolean)) {
-                    showStaleData(stopId, handle, true, callback);
-                }
+                // Terminal notification even if a stale preview was already
+                // shown for this request (see fetch()).
+                showStaleData(stopId, handle, true, callback);
             } else {
                 // The service answered (HTTP status or an unusable body), so
                 // the link works. Report a service problem, not a network
