@@ -187,3 +187,24 @@ function testTileCacheLarge(logger as Logger) as Boolean {
     Storage.deleteValue("nearby:test-index");
     return true;
 }
+
+(:debug, :nearby)
+class TileCallbackProbe {
+    var calls as Number = 0;
+    var throws as Boolean;
+    var lastResult as Number = -1;
+    var lastStale as Boolean = false;
+
+    function initialize(throws as Boolean) {
+        self.throws = throws;
+    }
+
+    function onTile(result as Number, context as Dictionary?, stale as Boolean) as Void {
+        calls++;
+        lastResult = result;
+        lastStale = stale;
+        if (throws) {
+            throw new Lang.Exception();
+        }
+    }
+}

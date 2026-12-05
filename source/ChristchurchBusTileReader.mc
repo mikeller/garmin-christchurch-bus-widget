@@ -126,7 +126,7 @@ class ChristchurchBusTileReader {
         var key = ty.toString() + "," + tx.toString();
         var cached = readCache(key, false);
         if (cached != null) {
-            callback.invoke(READY, cached, false);
+            deliver(callback, READY, cached, false);
             return true;
         }
         if (!System.getDeviceSettings().connectionAvailable) {
@@ -138,7 +138,7 @@ class ChristchurchBusTileReader {
         // immediately while a replacement tile is requested.
         var stale = readCache(key, true);
         if (stale != null) {
-            callback.invoke(READY, stale, true);
+            deliver(callback, READY, stale, true);
         }
         if (!NearbyRequestSlots.acquire()) {
             return false;
@@ -163,7 +163,7 @@ class ChristchurchBusTileReader {
             pendingCallback = null;
             NearbyRequestSlots.release();
             failureCode = -1;
-            callback.invoke(UNAVAILABLE, null, false);
+            deliver(callback, UNAVAILABLE, null, false);
         }
         return true;
     }
@@ -190,20 +190,32 @@ class ChristchurchBusTileReader {
             var tile = body as Dictionary;
             var context = tile;
             writeCache(key as String, tile);
-            callback.invoke(READY, context, false);
+            deliver(callback as Method, READY, context, false);
         } else if (result == OFFLINE) {
             deliverOffline(key as String, callback as Method);
         } else {
-            callback.invoke(result, null, false);
+            deliver(callback as Method, result, null, false);
+        }
+    }
+
+    // The callback runs from a timer or a communications callback. A failure
+    // in the display code must not escape and end the widget, so contain and
+    // log it. Pending state is always cleared before a callback is delivered.
+    private function deliver(callback as Method, result as Number, context as Dictionary?,
+                             stale as Boolean) as Void {
+        try {
+            callback.invoke(result, context, stale);
+        } catch (e) {
+            Utils.log("Unable to use nearby tile result=" + result);
         }
     }
 
     private function deliverOffline(key as String, callback as Method) as Void {
         var stale = readCache(key, true);
         if (stale != null) {
-            callback.invoke(READY, stale, true);
+            deliver(callback, READY, stale, true);
         } else {
-            callback.invoke(OFFLINE, null, false);
+            deliver(callback, OFFLINE, null, false);
         }
     }
 
