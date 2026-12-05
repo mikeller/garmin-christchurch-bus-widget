@@ -14,26 +14,34 @@ class NearbyStoredFix {
             return false;
         }
         var fix = value as Dictionary;
-        if (!(fix["v"] instanceof Number) || fix["v"] != VERSION ||
-            !(fix["lat"] instanceof Number) || !(fix["lon"] instanceof Number) ||
-            !(fix["at"] instanceof Number)) {
+        // Storage can return a saved Number as a Long. Every range below is
+        // checked with the Long value, so narrowing in normalise() is safe.
+        if (!StoredBusData.storedInRange(fix["v"], VERSION, VERSION) ||
+            !StoredBusData.storedInRange(fix["lat"], -9000000, 9000000) ||
+            !StoredBusData.storedInRange(fix["lon"], -18000000, 18000000) ||
+            !StoredBusData.storedInRange(fix["at"], 0, now + 86400)) {
             return false;
         }
-        var lat = fix["lat"] as Number;
-        var lon = fix["lon"] as Number;
-        var at = fix["at"] as Number;
         var savedAt = fix["savedAt"];
         var unknown = fix["unknown"];
         var quality = fix["quality"];
-        return lat >= -9000000 && lat <= 9000000 &&
-            lon >= -18000000 && lon <= 18000000 &&
-            at >= 0 && at <= now + 86400 &&
-            (savedAt == null || (savedAt instanceof Number && savedAt >= 0 &&
-                savedAt <= now + 86400)) &&
+        return (savedAt == null || StoredBusData.storedInRange(savedAt, 0, now + 86400)) &&
             (unknown == null || unknown instanceof Boolean) &&
-            (quality == null || (quality instanceof Number &&
-                quality >= Position.QUALITY_NOT_AVAILABLE &&
-                quality <= Position.QUALITY_GOOD));
+            (quality == null || StoredBusData.storedInRange(quality,
+                Position.QUALITY_NOT_AVAILABLE, Position.QUALITY_GOOD));
+    }
+
+    // Returns a copy of a valid stored fix in which every integer is a
+    // Number, so later code can cast the fields without checking again.
+    static function normalise(fix as Dictionary) as Dictionary {
+        var result = {} as Dictionary;
+        var keys = fix.keys();
+        for (var i = 0; i < keys.size(); i++) {
+            var value = fix[keys[i]];
+            result[keys[i]] = value instanceof Long ?
+                StoredBusData.toStoredNumber(value as Object) : value;
+        }
+        return result;
     }
 
     static function choose(fromDevice as Dictionary?, stored as Dictionary?,
@@ -103,7 +111,7 @@ class NearbyStoredFix {
         try {
             NearbyWorkCount.read();
             var stored = Storage.getValue(KEY);
-            return valid(stored, now) ? stored as Dictionary : null;
+            return valid(stored, now) ? normalise(stored as Dictionary) : null;
         } catch (e) {
             return null;
         }
@@ -113,10 +121,10 @@ class NearbyStoredFix {
         try {
             if (shouldWrite(read(now), candidate, now)) {
                 candidate["savedAt"] = now;
-                Storage.setValue(KEY, candidate as PropertyValueType);
+                SafeStorage.set(KEY, candidate as PropertyValueType);
             }
         } catch (e) {
-            // A full object store must not prevent live location updates.
+            // A failed write must not prevent live location updates.
         }
     }
 
@@ -124,7 +132,7 @@ class NearbyStoredFix {
         try {
             if (shouldWriteNewer(read(now), candidate, now)) {
                 candidate["savedAt"] = now;
-                Storage.setValue(KEY, candidate as PropertyValueType);
+                SafeStorage.set(KEY, candidate as PropertyValueType);
             }
         } catch (e) {
             // Storage failures must not block a live location update.

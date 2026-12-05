@@ -61,3 +61,25 @@ function testNearbyStoredFixPolicy(logger as Logger) as Boolean {
         17263700.toDouble() / 100000.0d), "E5 longitude round trip");
     return true;
 }
+
+(:test, :nearby)
+function testNearbyStoredFixAcceptsLongIntegers(logger as Logger) as Boolean {
+    var now = 10000;
+    var stored = {"v" => 1l, "lat" => -4353100l, "lon" => 17263700l, "at" => 9900l,
+                  "savedAt" => 9950l, "quality" => 3l, "unknown" => false} as Dictionary;
+    Test.assertMessage(NearbyStoredFix.valid(stored, now), "Long fields are valid");
+    var fix = NearbyStoredFix.normalise(stored);
+    Test.assertMessage(NearbyStoredFix.valid(fix, now), "normalised fix is valid");
+    var keys = ["v", "lat", "lon", "at", "savedAt", "quality"] as Array<String>;
+    for (var i = 0; i < keys.size(); i++) {
+        Test.assertMessage(fix[keys[i]] instanceof Number, "Number " + keys[i]);
+    }
+    Test.assertEqualMessage(-4353100, fix["lat"], "latitude value kept");
+    Test.assertEqualMessage(false, fix["unknown"], "other values kept");
+    Test.assertMessage(stored["lat"] instanceof Long, "source is not modified");
+    Test.assertMessage(!NearbyStoredFix.valid({"v" => 1, "lat" => -4353100l + 4294967296l,
+        "lon" => 17263700, "at" => now}, now), "a huge Long is out of range");
+    Test.assertMessage(!NearbyStoredFix.valid({"v" => 1, "lat" => -4353100.0,
+        "lon" => 17263700, "at" => now}, now), "a Float is not an integer");
+    return true;
+}
