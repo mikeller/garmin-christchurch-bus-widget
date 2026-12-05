@@ -137,6 +137,17 @@ class ChristchurchBusViewManager {
     function benchHideCurrentView() as Void { viewHidden(currentView); }
 
     (:debug, :nearby)
+    function benchReserve(candidate as Number?, recheck as Number?) as Void {
+        candidateInFlight = candidate;
+        recheckInFlight = recheck;
+    }
+
+    (:debug, :nearby)
+    function benchReservations() as Array<Number?> {
+        return [candidateInFlight, recheckInFlight] as Array<Number?>;
+    }
+
+    (:debug, :nearby)
     function benchIsVisible() as Boolean { return visible; }
 
     (:debug, :nearby)
@@ -1202,6 +1213,19 @@ class ChristchurchBusViewManager {
 
     function onBusDataReady(data as Dictionary<String, String or Array>?, handle as Number,
                              requestIsCompleted as Boolean, dataIsStale as Boolean) as Void {
+        // A terminal answer ends the request even when the page is hidden:
+        // the in-flight reservations are released here, because the early
+        // return below skips updateDepartureSelection(), and a widget that is
+        // shown again without stop() would otherwise never start another
+        // extra-candidate or recheck request.
+        if (requestIsCompleted) {
+            if (candidateInFlight == handle) {
+                candidateInFlight = null;
+            }
+            if (recheckInFlight == handle) {
+                recheckInFlight = null;
+            }
+        }
         // A late HTTP callback must not replace a page after Back has hidden
         // the widget. The platform owns dismissal of its base widget view.
         if (started && !visible) {

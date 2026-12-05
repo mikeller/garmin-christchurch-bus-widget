@@ -82,6 +82,39 @@ function testHiddenFavouriteIgnoresLateCallbacks(logger as Logger) as Boolean {
     return true;
 }
 
+(:test, :nearby)
+function testHiddenTerminalCallbackReleasesReservations(logger as Logger) as Boolean {
+    var previous = Properties.getValue("nearbyEnabled");
+    var manager = null as ChristchurchBusViewManager?;
+    try {
+        Properties.setValue("nearbyEnabled", false);
+        manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        manager.benchSetup(
+            [{"stopId" => 1000, "displayName" => "Favourite"}] as Array<Dictionary>,
+            new NearbyBudgetLocation());
+        manager.benchSetStarted();
+        manager.benchHideCurrentView();
+        manager.benchReserve(1001, 1002);
+        manager.onBusDataReady(null, 1003, true, true);
+        Test.assertEqualMessage(1001, manager.benchReservations()[0],
+            "another stop's answer keeps the candidate reservation");
+        manager.onBusDataReady(null, 1001, false, true);
+        Test.assertEqualMessage(1001, manager.benchReservations()[0],
+            "a preview is not terminal");
+        manager.onBusDataReady(null, 1001, true, true);
+        manager.onBusDataReady(null, 1002, true, true);
+        Test.assertMessage(manager.benchReservations()[0] == null &&
+            manager.benchReservations()[1] == null,
+            "terminal answers release both reservations while hidden");
+    } finally {
+        if (manager != null) {
+            manager.stop();
+        }
+        Properties.setValue("nearbyEnabled", previous);
+    }
+    return true;
+}
+
 // Exercise the manager's real response, page-preservation and navigation
 // callbacks with a fake reader; neither HTTP nor a timer tick is required.
 (:test, :nearby)
