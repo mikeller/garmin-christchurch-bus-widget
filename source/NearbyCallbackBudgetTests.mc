@@ -62,10 +62,11 @@ function testNearbyCachedTileCallbackWorkBudget56Stops(logger as Logger) as Bool
     Properties.setValue("nearbyStopsToShow", 5);
     var favourites = [] as Array<Dictionary>;
     var rows = [] as Array;
-    // The diagnostic formatter emits unknown-zone -00:00. A valid upstream
-    // departure response instead supplies an explicit UTC Z suffix.
-    var expires = Utils.dateToIsoString(Time.now().add(new Time.Duration(1200)))
-        .substring(0, 19) + "Z";
+    // The diagnostic formatter emits local fields with an unknown-zone -00:00.
+    // A valid upstream response supplies UTC with an explicit Z suffix, so
+    // build the fixture from UTC fields, whatever the simulator's zone.
+    var expires = NearbyDepartureCoverageTestData.utcIso(
+        Time.now().add(new Time.Duration(1200)));
     for (var i = 0; i < 56; i++) {
         var id = 1000 + i;
         rows.add([id, -4350000 + i, 17260000 + i, "Stop" + i] as Array);

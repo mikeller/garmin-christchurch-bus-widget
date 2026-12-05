@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.Test;
 import Toybox.Time;
+import Toybox.Time.Gregorian;
 
 (:debug, :nearby)
 class NearbyDepartureCoverageTestData {
@@ -9,6 +10,17 @@ class NearbyDepartureCoverageTestData {
             {"PublishedLineName" => line, "DestinationName" => destination,
              "ExpectedDepartureTime" => "2030-11-20T12:00:00Z"}
         ]} as Dictionary;
+    }
+
+    // An ISO time in UTC with a Z suffix. Utils.dateToIsoString() formats
+    // local fields, so labelling its output Z would shift the time by the
+    // watch's zone offset.
+    static function utcIso(moment as Time.Moment) as String {
+        var info = Gregorian.utcInfo(moment, Time.FORMAT_SHORT);
+        return Lang.format("$1$-$2$-$3$T$4$:$5$:$6$Z", [
+            info.year.format("%04d"), (info.month as Number).format("%02d"),
+            info.day.format("%02d"), info.hour.format("%02d"),
+            info.min.format("%02d"), info.sec.format("%02d")]);
     }
 
     static function prepare(raw as Array) as Array {
@@ -123,10 +135,9 @@ function testNearbyBoundedKeysAndMonotonicCoverage(logger as Logger) as Boolean 
 
 (:test, :nearby)
 function testNearbyCoverageIgnoresDepartedVisits(logger as Logger) as Boolean {
-    var future = Utils.dateToIsoString(Time.now().add(new Time.Duration(120)))
-        .substring(0, 19) + "Z";
-    var past = Utils.dateToIsoString(Time.now().subtract(new Time.Duration(120)))
-        .substring(0, 19) + "Z";
+    var future = NearbyDepartureCoverageTestData.utcIso(Time.now().add(new Time.Duration(120)));
+    var past = NearbyDepartureCoverageTestData.utcIso(
+        Time.now().subtract(new Time.Duration(120)));
     var closer = {"MonitoredStopVisit" => [
         {"PublishedLineName" => "8", "DestinationName" => "City",
          "ExpectedDepartureTime" => future}
