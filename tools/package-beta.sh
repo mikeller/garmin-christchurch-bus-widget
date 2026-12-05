@@ -39,6 +39,11 @@ done
 [[ -r $key ]] || { echo 'developer key is not readable' >&2; exit 2; }
 [[ -r $secret ]] || { echo 'SubscriptionKey resource is not readable' >&2; exit 2; }
 [[ -n $output ]] || { usage >&2; exit 2; }
+# monkeyc runs from the staging directory, so resolve these before leaving
+# the caller's directory; a relative --sdk or --key would otherwise not exist
+# there.
+sdk=$(cd -- "$sdk" && pwd -P)
+key=$(realpath -- "$key")
 # The empty template compiles, but every request is then rejected with HTTP
 # 401. Refuse it here instead of producing a beta that cannot load departures.
 # The value is checked, never printed.

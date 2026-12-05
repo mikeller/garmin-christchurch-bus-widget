@@ -133,6 +133,18 @@ class PackageBetaTests(unittest.TestCase):
         self.assertNotIn("fixture-only-value", result.stdout + result.stderr)
 
 
+    def test_accepts_relative_sdk_and_key_paths(self):
+        secret = self.home / "secrets.xml"
+        secret.write_text(
+            '<strings><string id="SubscriptionKey">fixture-only-value</string></strings>')
+        result = subprocess.run(
+            ["bash", str(HERE.parent / "package-beta.sh"), "--sdk", "sdk",
+             "--key", "dev.key", "--secret", "secrets.xml", "--output", "out/relative.iq"],
+            capture_output=True, text=True, cwd=self.home)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue((self.home / "out/relative.iq").exists())
+
+
 class FakeRunnerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
