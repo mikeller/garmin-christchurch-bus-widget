@@ -148,6 +148,9 @@ class ChristchurchBusViewManager {
     }
 
     (:debug, :nearby)
+    function benchView() as WatchUi.View { return currentView; }
+
+    (:debug, :nearby)
     function benchIsVisible() as Boolean { return visible; }
 
     (:debug, :nearby)
@@ -1234,7 +1237,12 @@ class ChristchurchBusViewManager {
         updateDepartureSelection(data, handle, requestIsCompleted, dataIsStale);
         updateFailed[handle] = NearbyDepartureState.failed(updateFailed[handle] == true,
             requestIsCompleted, dataIsStale, false);
-        if (pages.size() > 0 && handle == pages[currentStopIndex]["stopId"]) {
+        // Select moves currentStopIndex at once, but the title and distance
+        // are rebuilt only when the coalesced navigation runs. Until then a
+        // response for the new stop must not be drawn under the old stop's
+        // title and distance; the navigation redraws the page from the cache.
+        if (pages.size() > 0 && handle == pages[currentStopIndex]["stopId"] &&
+            !navigationPending) {
             var stop = pages[currentStopIndex];
             var subtitle = codeSubtitle(stop);
             var suffix = pageDistanceSuffix(stop);

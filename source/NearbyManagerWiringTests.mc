@@ -115,6 +115,38 @@ function testHiddenTerminalCallbackReleasesReservations(logger as Logger) as Boo
     return true;
 }
 
+(:test, :nearby)
+function testResponseDuringPendingSelectIsNotDrawnUnderTheOldTitle(logger as Logger) as Boolean {
+    var previous = Properties.getValue("nearbyEnabled");
+    var manager = null as ChristchurchBusViewManager?;
+    try {
+        Properties.setValue("nearbyEnabled", false);
+        manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        manager.benchSetup(
+            [{"stopId" => 1000, "displayName" => "First"},
+             {"stopId" => 1001, "displayName" => "Second"}] as Array<Dictionary>,
+            new NearbyBudgetLocation());
+        manager.benchSetStarted();
+        manager.onDelayedRefresh();
+        manager.nextStop();
+        Test.assertEqualMessage(1001, manager.benchSelectedStop(), "Select moved the index");
+        var before = manager.benchView();
+        manager.onBusDataReady(NearbyDepartureCoverageTestData.data("8", "City"),
+            1001, true, false);
+        Test.assertMessage(manager.benchView() == before,
+            "the new stop's rows are not drawn while the old title is still current");
+        manager.onDelayedRefresh();
+        Test.assertEqualMessage("Second", manager.benchCurrentTitle(),
+            "the coalesced navigation builds the new stop's title");
+    } finally {
+        if (manager != null) {
+            manager.stop();
+        }
+        Properties.setValue("nearbyEnabled", previous);
+    }
+    return true;
+}
+
 // Exercise the manager's real response, page-preservation and navigation
 // callbacks with a fake reader; neither HTTP nor a timer tick is required.
 (:test, :nearby)
