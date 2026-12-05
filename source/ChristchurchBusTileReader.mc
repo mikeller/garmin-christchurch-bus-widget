@@ -23,6 +23,9 @@ class ChristchurchBusTileReader {
 
     private var pendingKey as String?;
     private var pendingCallback as Method?;
+    // The source the pending request was made to, which can differ from the
+    // current setting by the time the response arrives.
+    private var pendingSource as String?;
     private var indexKey as String = INDEX_KEY;
     private var failureCode as Number = 0;
     // Only the last validated tile is held in memory. Its Storage record may
@@ -181,25 +184,35 @@ class ChristchurchBusTileReader {
         if (!NearbyRequestSlots.acquire()) {
             return false;
         }
+        var base = currentSource();
         pendingKey = key;
         pendingCallback = callback;
+        pendingSource = base;
         if (stale != null) {
             deliver(callback, READY, stale, true);
         }
-        var base = currentSource();
         try {
             Communications.makeWebRequest(base + "/t/" + ty + "/" + tx + ".json",
                 null, { :method => Communications.HTTP_REQUEST_METHOD_GET,
                         :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
                 method(:onReceiveTile));
         } catch (e) {
-            pendingKey = null;
-            pendingCallback = null;
-            NearbyRequestSlots.release();
-            failureCode = -1;
-            deliver(callback, UNAVAILABLE, null, false);
+            completeUnsent(key, callback);
         }
         return true;
+    }
+
+    // Request creation can fail synchronously when the phone link changes.
+    // Treat it like the asynchronous transport failure: keep a usable stale
+    // tile, or report that the network is unavailable, instead of discarding
+    // the stale tile that was just delivered with a service error.
+    function completeUnsent(key as String, callback as Method) as Void {
+        pendingKey = null;
+        pendingCallback = null;
+        pendingSource = null;
+        NearbyRequestSlots.release();
+        failureCode = -104;
+        deliverOffline(key, callback);
     }
 
     // No context argument: older devices may call this synchronously with
@@ -207,8 +220,10 @@ class ChristchurchBusTileReader {
     function onReceiveTile(responseCode as Number, body as Communications.ContentType?) as Void {
         var key = pendingKey;
         var callback = pendingCallback;
+        var requestSource = pendingSource;
         pendingKey = null;
         pendingCallback = null;
+        pendingSource = null;
         if (key == null || callback == null) {
             return;
         }
@@ -223,8 +238,23 @@ class ChristchurchBusTileReader {
         if (result == READY) {
             var tile = body as Dictionary;
             var context = tile;
-            writeCache(key as String, tile);
-            deliver(callback as Method, READY, context, false);
+            // Cache the tile for the source it came from. If the setting has
+            // changed since the request, it is not this source's tile and must
+            // not be shown: use this source's own stale tile, or report a
+            // service problem so the next refresh requests the current one.
+            var source = requestSource == null ? currentSource() : requestSource as String;
+            writeCacheFor(key as String, tile, source);
+            if (source.equals(currentSource())) {
+                deliver(callback as Method, READY, context, false);
+            } else {
+                var stale = readCache(key as String, true);
+                if (stale != null) {
+                    deliver(callback as Method, READY, stale, true);
+                } else {
+                    failureCode = -1;
+                    deliver(callback as Method, UNAVAILABLE, null, false);
+                }
+            }
         } else if (result == OFFLINE) {
             deliverOffline(key as String, callback as Method);
         } else {
@@ -351,6 +381,10 @@ class ChristchurchBusTileReader {
     }
 
     function writeCache(key as String, tile as Dictionary) as Void {
+        writeCacheFor(key, tile, currentSource());
+    }
+
+    function writeCacheFor(key as String, tile as Dictionary, source as String) as Void {
         memoKey = null;
         memoTile = null;
         // The documented per-value cap is 32 KB; actual object-store capacity
@@ -374,7 +408,7 @@ class ChristchurchBusTileReader {
             }
             storeCacheValue(storageKey, {
                 "at" => Time.now().value(), "g" => tile["g"], "tile" => tile,
-                "src" => currentSource()
+                "src" => source
             } as PropertyValueType);
             keys.add(key);
             try {

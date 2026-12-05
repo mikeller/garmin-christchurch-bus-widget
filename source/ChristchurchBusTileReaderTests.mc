@@ -309,3 +309,60 @@ function testTileCacheAcceptsLongIntegers(logger as Logger) as Boolean {
     Storage.deleteValue("nearby:test-index");
     return true;
 }
+
+(:test, :nearby)
+function testUnsentTileRequestKeepsAStaleTile(logger as Logger) as Boolean {
+    var reader = new ChristchurchBusTileReader();
+    reader.useTestIndex();
+    Storage.deleteValue("nearby:test-index");
+    Storage.deleteValue("nearby:test-unsent");
+    var probe = new TileCallbackProbe(false);
+    NearbyRequestSlots.acquire();
+    reader.completeUnsent("test-unsent", probe.method(:onTile));
+    Test.assertEqualMessage(1, probe.calls, "terminal callback");
+    Test.assertEqualMessage(ChristchurchBusTileReader.OFFLINE, probe.lastResult,
+        "no stale tile: a network problem, not a service error");
+    Test.assertEqualMessage(-104, reader.getFailureCode(), "same code as an asynchronous failure");
+    Test.assertMessage(!reader.isPending(), "nothing left pending");
+
+    reader.writeCache("test-unsent", ChristchurchBusTileTestData.tile());
+    var stored = Storage.getValue("nearby:test-unsent") as Dictionary;
+    stored["at"] = 0;
+    Storage.setValue("nearby:test-unsent", stored as PropertyValueType);
+    probe = new TileCallbackProbe(false);
+    NearbyRequestSlots.acquire();
+    reader.completeUnsent("test-unsent", probe.method(:onTile));
+    Test.assertEqualMessage(ChristchurchBusTileReader.READY, probe.lastResult,
+        "a stale tile is kept rather than replaced by an error");
+    Test.assertMessage(probe.lastStale, "and marked stale");
+    Storage.deleteValue("nearby:test-unsent");
+    Storage.deleteValue("nearby:test-index");
+    return true;
+}
+
+(:test, :nearby)
+function testTileIsCachedForTheSourceItWasRequestedFrom(logger as Logger) as Boolean {
+    var reader = new ChristchurchBusTileReader();
+    reader.useTestIndex();
+    var previousUrl = Properties.getValue("customTilesUrl");
+    try {
+        Storage.deleteValue("nearby:test-index");
+        Storage.deleteValue("nearby:test-race");
+        Properties.setValue("customTilesUrl", "");
+        // The setting changed to another source after a request to the
+        // default one, then its response is cached under the request's source.
+        Properties.setValue("customTilesUrl", "https://example.invalid/b");
+        reader.writeCacheFor("test-race", ChristchurchBusTileTestData.tile(),
+            ChristchurchBusTileReader.DEFAULT_URL);
+        Test.assertMessage(reader.readCache("test-race", true) == null,
+            "a tile cached for the earlier source is not served for the new one");
+        Properties.setValue("customTilesUrl", "");
+        Test.assertMessage(reader.readCache("test-race", false) != null,
+            "it is still there for the source it came from");
+    } finally {
+        Properties.setValue("customTilesUrl", previousUrl);
+        Storage.deleteValue("nearby:test-race");
+        Storage.deleteValue("nearby:test-index");
+    }
+    return true;
+}
