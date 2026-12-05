@@ -144,6 +144,18 @@ class PackageBetaTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue((self.home / "out/relative.iq").exists())
 
+    def test_relative_sdk_is_resolved_when_cdpath_is_set(self):
+        secret = self.home / "secrets.xml"
+        secret.write_text(
+            '<strings><string id="SubscriptionKey">fixture-only-value</string></strings>')
+        result = subprocess.run(
+            ["bash", str(HERE.parent / "package-beta.sh"), "--sdk", "sdk",
+             "--key", "dev.key", "--secret", "secrets.xml", "--output", "out/cdpath.iq"],
+            capture_output=True, text=True, cwd=self.home,
+            env=dict(os.environ, CDPATH=str(self.home)))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue((self.home / "out/cdpath.iq").exists())
+
 
 class FakeRunnerTests(unittest.TestCase):
     def setUp(self):

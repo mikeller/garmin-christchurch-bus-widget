@@ -42,7 +42,8 @@ done
 # monkeyc runs from the staging directory, so resolve these before leaving
 # the caller's directory; a relative --sdk or --key would otherwise not exist
 # there.
-sdk=$(cd -- "$sdk" && pwd -P)
+# CDPATH is cleared for cd: a match found through it makes cd print the path.
+sdk=$(CDPATH='' cd -- "$sdk" && pwd -P)
 key=$(realpath -- "$key")
 # The empty template compiles, but every request is then rejected with HTTP
 # 401. Refuse it here instead of producing a beta that cannot load departures.
