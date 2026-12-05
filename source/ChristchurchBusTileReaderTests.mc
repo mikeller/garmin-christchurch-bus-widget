@@ -4,6 +4,7 @@ import Toybox.Application;
 import Toybox.Application.Properties;
 import Toybox.Application.Storage;
 import Toybox.System;
+import Toybox.Time;
 
 (:debug, :nearby)
 class ChristchurchBusTileTestData {
@@ -278,5 +279,33 @@ function testTileCacheIsTiedToItsSource(logger as Logger) as Boolean {
         Storage.deleteValue("nearby:test-source");
         Storage.deleteValue("nearby:test-index");
     }
+    return true;
+}
+
+(:test, :nearby)
+function testTileCacheAcceptsLongIntegers(logger as Logger) as Boolean {
+    var reader = new ChristchurchBusTileReader();
+    reader.useTestIndex();
+    Storage.deleteValue("nearby:test-index");
+    Storage.deleteValue("nearby:test-long");
+    var tile = {"v" => 1l, "g" => "2026-11-13",
+        "s" => [[53090l, -4353100l, 17263700l, "Rāpaki Rd near Main Rd"]]} as Dictionary;
+    Test.assertMessage(ChristchurchBusTileReader.validTile(tile), "a Long tile is valid");
+    var wrong = {"v" => 1, "g" => "2026-11-13",
+        "s" => [[53090l + 4294967296l, -4353100, 17263700, "Name"]]} as Dictionary;
+    Test.assertMessage(!ChristchurchBusTileReader.validTile(wrong),
+        "a huge Long stop code is out of range, not wrapped into range");
+    Storage.setValue("nearby:test-long", {"at" => Time.now().value().toLong(),
+        "g" => "2026-11-13", "tile" => tile,
+        "src" => ChristchurchBusTileReader.currentSource()} as PropertyValueType);
+    var cached = reader.readCache("test-long", false);
+    Test.assertMessage(cached != null, "a cache record with Long fields is read, not deleted");
+    var row = ((cached as Dictionary)["s"] as Array)[0] as Array;
+    Test.assertMessage(row[0] instanceof Number && row[1] instanceof Number &&
+        row[2] instanceof Number, "stored integers are normalised to Numbers");
+    Test.assertEqualMessage(53090, row[0], "stop code kept");
+    Test.assertMessage((cached as Dictionary)["v"] instanceof Number, "version normalised");
+    Storage.deleteValue("nearby:test-long");
+    Storage.deleteValue("nearby:test-index");
     return true;
 }

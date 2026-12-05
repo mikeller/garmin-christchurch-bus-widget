@@ -18,6 +18,7 @@ class ChristchurchBusTileReader {
     static const TTL_SECONDS = 259200; // three days
     static const MAX_STOPS = 292;
     static const MAX_BYTES = 4096;
+    private static const COORDINATE_LIMIT = 2000000000;
     private static const INDEX_KEY = "nearby:tiles";
 
     private var pendingKey as String?;
@@ -68,7 +69,7 @@ class ChristchurchBusTileReader {
         var tile = body as Dictionary;
         var generation = tile["g"];
         var stops = tile["s"];
-        if (!(tile["v"] instanceof Number) || tile["v"] != 1 ||
+        if (!StoredBusData.storedInRange(tile["v"], 1, 1) ||
             !(generation instanceof String) || (generation as String).length() != 10 ||
             !"-".equals((generation as String).substring(4, 5)) ||
             !"-".equals((generation as String).substring(7, 8)) || !(stops instanceof Array)) {
@@ -96,15 +97,19 @@ class ChristchurchBusTileReader {
                 return false;
             }
             var row = stop as Array;
-            if (!(row[0] instanceof Number) || (row[0] as Number) < 1000 ||
-                (row[0] as Number) > 99999 || !(row[1] instanceof Number) ||
-                !(row[2] instanceof Number) || !(row[3] instanceof String)) {
+            // Storage can return a saved Number as a Long, so accept either.
+            // Every value is range-checked as written, so narrowing is safe.
+            if (!StoredBusData.storedInRange(row[0], 1000, 99999) ||
+                !StoredBusData.storedInRange(row[1], -COORDINATE_LIMIT, COORDINATE_LIMIT) ||
+                !StoredBusData.storedInRange(row[2], -COORDINATE_LIMIT, COORDINATE_LIMIT) ||
+                !(row[3] instanceof String)) {
                 return false;
             }
-            if ((row[0] as Number) <= previousCode) {
+            var code = StoredBusData.toStoredNumber(row[0] as Object);
+            if (code <= previousCode) {
                 return false;
             }
-            previousCode = row[0] as Number;
+            previousCode = code;
         }
         // Reject a core that cannot possibly fit the producer's 4096-byte
         // payload cap. Unknown root keys are tolerated for forward compatibility.
@@ -120,6 +125,25 @@ class ChristchurchBusTileReader {
             }
         }
         return true;
+    }
+
+    // Returns the tile with every stored integer as a Number, so that the rest
+    // of the widget can cast the fields. Call only on a tile validTile() has
+    // accepted. The tile is modified in place; it is a fresh copy from Storage.
+    static function normaliseTile(tile as Dictionary) as Dictionary {
+        if (tile["v"] instanceof Long) {
+            tile["v"] = StoredBusData.toStoredNumber(tile["v"] as Object);
+        }
+        var rows = tile["s"] as Array;
+        for (var i = 0; i < rows.size(); i++) { NearbyWorkCount.iteration();
+            var row = rows[i] as Array;
+            for (var f = 0; f < 3; f++) {
+                if (row[f] instanceof Long) {
+                    row[f] = StoredBusData.toStoredNumber(row[f] as Object);
+                }
+            }
+        }
+        return tile;
     }
 
     static function resultFor(responseCode as Number, body as Object?) as Number {
@@ -246,7 +270,7 @@ class ChristchurchBusTileReader {
             var data = entry as Dictionary;
             var fetched = data["at"];
             var tile = data["tile"];
-            if (!(fetched instanceof Number) || !validTile(tile) ||
+            if (!StoredBusData.storedInRange(fetched, 0, 2147483647) || !validTile(tile) ||
                 !(data["g"] instanceof String) ||
                 !((data["g"] as String).equals((tile as Dictionary)["g"]))) {
                 Storage.deleteValue("nearby:" + key);
@@ -263,14 +287,16 @@ class ChristchurchBusTileReader {
             if (!source.equals(data["src"])) {
                 return null;
             }
-            if (!allowExpired && (Time.now().value() - (fetched as Number) >= TTL_SECONDS ||
-                                   Time.now().value() < (fetched as Number))) {
+            var fetchedAt = StoredBusData.toStoredNumber(fetched as Object);
+            if (!allowExpired && (Time.now().value() - fetchedAt >= TTL_SECONDS ||
+                                   Time.now().value() < fetchedAt)) {
                 return null;
             }
+            normaliseTile(tile as Dictionary);
             memoKey = key;
             memoSource = source;
             memoTile = tile as Dictionary;
-            memoAt = fetched as Number;
+            memoAt = fetchedAt;
             return tile as Dictionary;
         } catch (e) {
             return null;
