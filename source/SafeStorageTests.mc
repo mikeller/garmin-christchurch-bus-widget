@@ -1,5 +1,6 @@
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.Application;
 import Toybox.Application.Storage;
 
 // A substitute store whose first `failures` writes throw `error`.
@@ -78,5 +79,27 @@ function testSafeStorageKeepsDataOnOtherErrors(logger as Logger) as Boolean {
     Test.assertMessage(!SafeStorage.setVia(ops, "k", 7), "reported failure");
     Test.assertEqualMessage(0, ops.clears, "unrelated error must not wipe the store");
     Test.assertEqualMessage(1, ops.writes, "no retry");
+    return true;
+}
+
+(:test)
+function testClearedDepartureRecordIsRestored(logger as Logger) as Boolean {
+    var stop = 99997;
+    var data = {"ValidUntil" => "2099-01-01T00:00:00+13:00",
+        "ErrorCondition" => {"Description" => "No trips on stop."}
+    } as Dictionary<String, String or Array>;
+    Storage.deleteValue(stop);
+    // Recovery from a full store clears the record that was just written.
+    ChristchurchBusDataCache.restoreIfCleared(stop, data);
+    Test.assertMessage(Storage.getValue(stop) != null, "cleared record is written again");
+    // A record that is still there is left alone.
+    var kept = {"ValidUntil" => "2099-01-01T00:00:00+13:00",
+        "ErrorCondition" => {"Description" => "kept"}} as Dictionary<String, String or Array>;
+    Storage.setValue(stop, kept as Dictionary<PropertyKeyType, PropertyValueType>);
+    ChristchurchBusDataCache.restoreIfCleared(stop, data);
+    var after = Storage.getValue(stop) as Dictionary;
+    Test.assertEqualMessage("kept", (after["ErrorCondition"] as Dictionary)["Description"],
+        "existing record not replaced");
+    Storage.deleteValue(stop);
     return true;
 }

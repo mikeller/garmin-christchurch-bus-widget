@@ -46,7 +46,7 @@ class ChristchurchBusDataCache {
         // Departures are already on their way to the view; a cache that
         // cannot be written must not turn them into a failed request.
         if (SafeStorage.set(stopId, data as Dictionary<PropertyKeyType, PropertyValueType>)) {
-            trackCachedStop(stopId);
+            trackCachedStop(stopId, data);
         } else {
             Utils.log("Cache update failed: " + stopId);
         }
@@ -55,7 +55,8 @@ class ChristchurchBusDataCache {
     // Departure records are kept for offline use but must not accumulate for
     // every stop ever shown: that filled the object store and made the next
     // write fail. Keep only the most recently written stops.
-    private static function trackCachedStop(stopId as Number) as Void {
+    private static function trackCachedStop(stopId as Number,
+                                            data as Dictionary<String, String or Array>) as Void {
         try {
             var update = DepartureCacheIndex.update(
                 Storage.getValue(DepartureCacheIndex.KEY), stopId, DepartureCacheIndex.LIMIT);
@@ -64,11 +65,27 @@ class ChristchurchBusDataCache {
                 Storage.deleteValue(evicted[i]);
             }
             if (update["changed"] as Boolean) {
-                SafeStorage.set(DepartureCacheIndex.KEY,
-                    update["keys"] as Array<Number> as Storage.ValueType);
+                if (SafeStorage.set(DepartureCacheIndex.KEY,
+                        update["keys"] as Array<Number> as Storage.ValueType)) {
+                    restoreIfCleared(stopId, data);
+                }
             }
         } catch (e) {
             // Tracking is an optimisation; the record itself is stored.
+        }
+    }
+
+    // SafeStorage.set() answers true after it has freed the whole store to make
+    // room for the index, which also removes the record just written. Put it
+    // back: the store is now empty, so this write has room.
+    static function restoreIfCleared(stopId as Number,
+                                     data as Dictionary<String, String or Array>) as Void {
+        try {
+            if (Storage.getValue(stopId) == null) {
+                Storage.setValue(stopId, data as Dictionary<PropertyKeyType, PropertyValueType>);
+            }
+        } catch (e) {
+            // The record is a cache; the index entry for a missing record is harmless.
         }
     }
 
