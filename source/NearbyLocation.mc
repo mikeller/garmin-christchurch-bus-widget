@@ -33,6 +33,8 @@ class NearbyLocation {
         stop();
         self.callback = callback;
         firstCallback = true;
+        // A reason from an earlier acquisition must not describe this one.
+        failureReason = NearbyUnavailableReason.NO_FIX;
         if (!ChristchurchBusAppProperties.nearbyEnabled()) {
             return;
         }
