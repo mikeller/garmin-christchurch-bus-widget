@@ -2,6 +2,7 @@ import Toybox.Lang;
 import Toybox.Test;
 import Toybox.Application;
 import Toybox.Application.Storage;
+import Toybox.System;
 
 (:debug, :nearby)
 class ChristchurchBusTileTestData {
@@ -207,4 +208,35 @@ class TileCallbackProbe {
             throw new Lang.Exception();
         }
     }
+}
+
+(:test, :nearby)
+function testStaleTileCallbackNeedsAFreeRequestSlot(logger as Logger) as Boolean {
+    if (!System.getDeviceSettings().connectionAvailable) {
+        // Offline, an expired tile is delivered without any request slot.
+        return true;
+    }
+    var reader = new ChristchurchBusTileReader();
+    reader.useTestIndex();
+    Storage.deleteValue("nearby:test-index");
+    Storage.deleteValue("nearby:7777,8889");
+    reader.writeCache("7777,8889", ChristchurchBusTileTestData.tile());
+    var stored = Storage.getValue("nearby:7777,8889") as Dictionary;
+    stored["at"] = 0;
+    Storage.setValue("nearby:7777,8889", stored as PropertyValueType);
+    var held = 0;
+    while (NearbyRequestSlots.acquire()) {
+        held++;
+    }
+    var probe = new TileCallbackProbe(false);
+    var started = reader.getTile(7777, 8889, probe.method(:onTile));
+    for (var i = 0; i < held; i++) {
+        NearbyRequestSlots.release();
+    }
+    Test.assertMessage(!started, "no slot, no request");
+    Test.assertEqualMessage(0, probe.calls, "false means no callback was invoked");
+    Test.assertMessage(!reader.isPending(), "nothing pending");
+    Storage.deleteValue("nearby:7777,8889");
+    Storage.deleteValue("nearby:test-index");
+    return true;
 }

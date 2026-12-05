@@ -137,14 +137,16 @@ class ChristchurchBusTileReader {
         // An expired but validated tile can still populate the page list
         // immediately while a replacement tile is requested.
         var stale = readCache(key, true);
-        if (stale != null) {
-            deliver(callback, READY, stale, true);
-        }
+        // Reserve the slot before any callback, so that returning false still
+        // means that no callback was invoked.
         if (!NearbyRequestSlots.acquire()) {
             return false;
         }
         pendingKey = key;
         pendingCallback = callback;
+        if (stale != null) {
+            deliver(callback, READY, stale, true);
+        }
         var base = ChristchurchBusAppProperties.getCustomTilesUrl();
         if (base == null) {
             base = DEFAULT_URL;
