@@ -207,9 +207,10 @@ class ChristchurchBusDataCache {
 
     (:nearby)
     static function setNearbyStops(stops as Array, fixTime as Number) as Void {
-        try {
-            Storage.setValue("nearby:last", {"stops" => stops, "at" => fixTime} as PropertyValueType);
-        } catch (e) {
+        // The glance reads this record, so recover from a full object store
+        // like the other rebuildable records instead of losing it.
+        if (!SafeStorage.set("nearby:last",
+                {"stops" => stops, "at" => fixTime} as PropertyValueType)) {
             Utils.log("Unable to persist nearby result.");
         }
     }
