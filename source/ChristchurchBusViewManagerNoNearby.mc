@@ -98,6 +98,11 @@ class ChristchurchBusViewManager {
 
     function onBusDataReady(data as Dictionary<String, String or Array>?, handle as Number,
                              requestIsCompleted as Boolean, dataIsStale as Boolean) as Void {
+        // The reader contains a failing display callback instead of retrying
+        // it, so arm the next refresh before anything below can throw.
+        if (requestIsCompleted) {
+            requestDelayedRefresh();
+        }
         if (handle == currentStopIndex) {
             if (data != null) {
                 currentView = new ChristchurchBusView(data, currentPageTitle, dataIsStale, null, null);
@@ -105,9 +110,6 @@ class ChristchurchBusViewManager {
                 currentView = new BaseChristchurchBusView(currentPageTitle, dataIsStale, null, null);
             }
             switchView();
-        }
-        if (requestIsCompleted) {
-            requestDelayedRefresh();
         }
     }
 
