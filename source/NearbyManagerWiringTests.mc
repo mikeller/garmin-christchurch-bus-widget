@@ -3,6 +3,29 @@ import Toybox.Application.Properties;
 import Toybox.Test;
 import Toybox.Time;
 
+// Manager tests change shared settings and start a manager. Run each body
+// through a wrapper that restores the settings and stops the manager, whether
+// or not an assertion fails, so tests do not inherit each other's state.
+(:debug, :nearby)
+class NearbyTestSettings {
+    static var manager as ChristchurchBusViewManager? = null;
+
+    static function save() as Array {
+        return [Properties.getValue("nearbyEnabled"), Properties.getValue("nearbyStopsToShow"),
+                Properties.getValue("favouritesBeforeNearby")] as Array;
+    }
+
+    static function restore(saved as Array) as Void {
+        if (manager != null) {
+            (manager as ChristchurchBusViewManager).stop();
+            manager = null;
+        }
+        Properties.setValue("nearbyEnabled", saved[0]);
+        Properties.setValue("nearbyStopsToShow", saved[1]);
+        Properties.setValue("favouritesBeforeNearby", saved[2]);
+    }
+}
+
 (:test, :nearby)
 class NearbySelectProbe {
     var selected as Number = 0;
@@ -65,8 +88,19 @@ function testEmptyNearbyPayloadKeepsPageAndShowsStatus(logger as Logger) as Bool
 
 (:test, :nearby)
 function testHiddenFavouriteIgnoresLateCallbacks(logger as Logger) as Boolean {
+    var saved = NearbyTestSettings.save();
+    try {
+        return testHiddenFavouriteIgnoresLateCallbacksBody(logger);
+    } finally {
+        NearbyTestSettings.restore(saved);
+    }
+}
+
+(:debug, :nearby)
+function testHiddenFavouriteIgnoresLateCallbacksBody(logger as Logger) as Boolean {
     Properties.setValue("nearbyEnabled", false);
     var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+    NearbyTestSettings.manager = manager;
     manager.benchSetup(
         [{"stopId" => 1000, "displayName" => "Favourite"}] as Array<Dictionary>,
         new NearbyBudgetLocation());
@@ -227,8 +261,19 @@ function testObservedCoverageSurvivesLeavingAndReturningToTheShortlist(logger as
 // callbacks with a fake reader; neither HTTP nor a timer tick is required.
 (:test, :nearby)
 function testNearbyManagerResponseAndRecheckWiring(logger as Logger) as Boolean {
+    var saved = NearbyTestSettings.save();
+    try {
+        return testNearbyManagerResponseAndRecheckWiringBody(logger);
+    } finally {
+        NearbyTestSettings.restore(saved);
+    }
+}
+
+(:debug, :nearby)
+function testNearbyManagerResponseAndRecheckWiringBody(logger as Logger) as Boolean {
     Properties.setValue("nearbyEnabled", false);
     var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+    NearbyTestSettings.manager = manager;
     Properties.setValue("nearbyEnabled", true);
     Properties.setValue("nearbyStopsToShow", 2);
     Properties.setValue("favouritesBeforeNearby", 1);
@@ -316,8 +361,19 @@ function testNearbyManagerResponseAndRecheckWiring(logger as Logger) as Boolean 
 
 (:test, :nearby)
 function testChangedNearbyListStartsAtFirstPage(logger as Logger) as Boolean {
+    var saved = NearbyTestSettings.save();
+    try {
+        return testChangedNearbyListStartsAtFirstPageBody(logger);
+    } finally {
+        NearbyTestSettings.restore(saved);
+    }
+}
+
+(:debug, :nearby)
+function testChangedNearbyListStartsAtFirstPageBody(logger as Logger) as Boolean {
     Properties.setValue("nearbyEnabled", false);
     var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+    NearbyTestSettings.manager = manager;
     Properties.setValue("nearbyEnabled", true);
     Properties.setValue("nearbyStopsToShow", 1);
     Properties.setValue("favouritesBeforeNearby", 16);

@@ -202,8 +202,19 @@ function testOverlapNeverHidesStopWithUncertainCoverage(logger as Logger) as Boo
 // again, with every stop shown, when the user moves to a different tile.
 (:test, :nearby)
 function testObservedOverlapSurvivesMovementWithinTile(logger as Logger) as Boolean {
+    var saved = NearbyTestSettings.save();
+    try {
+        return testObservedOverlapSurvivesMovementWithinTileBody(logger);
+    } finally {
+        NearbyTestSettings.restore(saved);
+    }
+}
+
+(:debug, :nearby)
+function testObservedOverlapSurvivesMovementWithinTileBody(logger as Logger) as Boolean {
     Properties.setValue("nearbyEnabled", false);
     var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+    NearbyTestSettings.manager = manager;
     Properties.setValue("nearbyEnabled", true);
     Properties.setValue("nearbyStopsToShow", 5);
     Properties.setValue("favouritesBeforeNearby", 0);
