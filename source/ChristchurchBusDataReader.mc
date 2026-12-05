@@ -99,24 +99,36 @@ class ChristchurchBusDataReader {
                 // this request's slot) before the call threw.
                 return true;
             }
-            NearbyRequestSlots.release();
-            requestIsRunning[handle] = false;
-            concurrentRequestCount--;
             // Request creation can fail synchronously on a watch when the
             // phone link changes. Do not let that escape the timer/input
             // path and terminate the widget; complete with the normal
             // stale-data fallback instead.
-            connectionProblem = true;
-            Utils.log("Unable to send request for handle: " + handle);
-            // Always send the terminal notification, even when a stale
-            // preview was already shown: the manager re-arms its refresh and
-            // clears its in-flight markers only on a completed callback.
-            showStaleData(stopId, handle, true, callback);
+            completeUnsentRequest(stopId, handle, callback);
             return true;
         }
 
         Utils.log("Sent request for handle: " + handle + ", " + stopId);
         return true;
+    }
+
+    // Mirrors onReceiveData(): the terminal callback runs while the request is
+    // still marked running, so a listener can tell this answer to a request
+    // from a cache hit, and only then are the slot and counters released.
+    // The terminal notification is always sent, whether or not a stale
+    // preview was shown first (see fetch()).
+    function completeUnsentRequest(stopId as Number, handle as Number,
+                                   callback as Method(data as Dictionary<String, String or Array>?, handle as Number, requestIsCompleted as Boolean, dataIsStale as Boolean) as Void) as Void {
+        connectionProblem = true;
+        Utils.log("Unable to send request for handle: " + handle);
+        showStaleData(stopId, handle, true, callback);
+        NearbyRequestSlots.release();
+        requestIsRunning[handle] = false;
+        concurrentRequestCount--;
+    }
+
+    (:debug)
+    function markRunningForTest(handle as Number) as Void {
+        requestIsRunning[handle] = true;
     }
 
     (:nearby)

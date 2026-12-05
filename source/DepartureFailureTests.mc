@@ -212,3 +212,35 @@ function testEveryFailedRequestCompletes(logger as Logger) as Boolean {
     }
     return true;
 }
+
+(:debug, :nearby)
+class RunningAtCallbackProbe {
+    var reader as ChristchurchBusDataReader;
+    var runningAtCallback as Boolean = false;
+    var calls as Number = 0;
+
+    function initialize(reader as ChristchurchBusDataReader) {
+        self.reader = reader;
+    }
+
+    function onData(data as Dictionary<String, String or Array>?, handle as Number,
+                    requestIsCompleted as Boolean, dataIsStale as Boolean) as Void {
+        calls++;
+        runningAtCallback = reader.isRunning(handle);
+    }
+}
+
+(:test, :nearby)
+function testUnsentRequestCompletesWhileStillRunning(logger as Logger) as Boolean {
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    var reader = new ChristchurchBusDataReader();
+    var probe = new RunningAtCallbackProbe(reader);
+    reader.markRunningForTest(DepartureReaderHarness.STOP);
+    reader.completeUnsentRequest(DepartureReaderHarness.STOP, DepartureReaderHarness.STOP,
+        probe.method(:onData));
+    Test.assertEqualMessage(1, probe.calls, "terminal callback");
+    Test.assertMessage(probe.runningAtCallback,
+        "the answer is seen as a response to a running request, like an asynchronous failure");
+    Test.assertMessage(!reader.isRunning(DepartureReaderHarness.STOP), "released afterwards");
+    return true;
+}
