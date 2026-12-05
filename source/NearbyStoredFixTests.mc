@@ -83,3 +83,20 @@ function testNearbyStoredFixAcceptsLongIntegers(logger as Logger) as Boolean {
         "lon" => 17263700, "at" => now}, now), "a Float is not an integer");
     return true;
 }
+
+(:test, :nearby)
+function testNearbyLiveFixPrecedence(logger as Logger) as Boolean {
+    Test.assertMessage(NearbyStoredFix.replaces(false, false, 0, true, 500),
+        "any fix is accepted when none is in use");
+    Test.assertMessage(!NearbyStoredFix.replaces(true, false, 100, true, 500),
+        "an unknown-age fix stamped later cannot replace a known one");
+    Test.assertMessage(NearbyStoredFix.replaces(true, true, 500, false, 100),
+        "a known-age fix replaces an unknown one even with an earlier stamp");
+    Test.assertMessage(NearbyStoredFix.replaces(true, false, 100, false, 100),
+        "an equal timestamp is accepted");
+    Test.assertMessage(!NearbyStoredFix.replaces(true, false, 100, false, 99),
+        "an older known fix is rejected");
+    Test.assertMessage(NearbyStoredFix.replaces(true, true, 100, true, 500),
+        "two unknown-age fixes compare their stamps");
+    return true;
+}

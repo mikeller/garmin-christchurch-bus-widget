@@ -64,6 +64,21 @@ class NearbyStoredFix {
         return stored;
     }
 
+    // Whether a fix received while one is already in use should replace it. A
+    // fix of unknown age is stamped with the current time, so it must not win
+    // on that stamp: a known-age fix beats an unknown one, an unknown one never
+    // replaces a known one, and only equal kinds compare their timestamps.
+    static function replaces(haveFix as Boolean, currentUnknown as Boolean, currentAt as Number,
+                             candidateUnknown as Boolean, candidateAt as Number) as Boolean {
+        if (!haveFix) {
+            return true;
+        }
+        if (candidateUnknown != currentUnknown) {
+            return currentUnknown;
+        }
+        return candidateAt >= currentAt;
+    }
+
     static function shouldWrite(previous as Dictionary?, candidate as Dictionary,
                                 now as Number) as Boolean {
         if (!valid(candidate, now)) {

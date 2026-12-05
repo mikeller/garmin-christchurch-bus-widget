@@ -128,7 +128,8 @@ class NearbyLocation {
     private function accept(info as Position.Info?) as Boolean {
         var now = Time.now().value();
         var fix = fromInfo(info, now);
-        if (fix == null || (state == FIX && (fix as Dictionary)["at"] < fixTimestamp)) {
+        if (fix == null || !NearbyStoredFix.replaces(state == FIX, fixAgeUnknown, fixTimestamp,
+            (fix as Dictionary)["unknown"] == true, (fix as Dictionary)["at"] as Number)) {
             return false;
         }
         applyFix(fix as Dictionary, now);
