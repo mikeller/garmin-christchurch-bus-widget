@@ -68,6 +68,10 @@ class ChristchurchBusViewManager {
     private var delayedRefreshRequested as Boolean = false;
     private var displayRevision as Number = 0;
     private var navigationPending as Boolean = false;
+    // True once the pending Select has been written because the view hid
+    // before the coalesced navigation ran. Reset by the next Select.
+    (:nearby) private var pendingSelectionSaved as Boolean = false;
+    (:debug, :nearby) private var commitFault as Boolean = false;
     (:nearby) private var titleStopId as Number?;
     (:nearby) private var titleRows as Array?;
 
@@ -238,11 +242,53 @@ class ChristchurchBusViewManager {
             delayedRefreshRequested = false;
             retryIndex = -1;
         }
+        if (view == currentView) {
+            commitPendingSelection();
+        }
         if (view == currentView && nearbyLocation != null) {
             traceLifecycle("hide");
             (nearbyLocation as NearbyLocation).stop();
         }
     }
+
+    // Select only advances the index and leaves the Storage write to the 100 ms
+    // refresh timer, which hiding the view cancels. If the view hides while a
+    // Select is still pending, write that one remembered favourite now, so a
+    // quick Select then Back does not restore the previous favourite on the
+    // next launch. This is the only Storage access on the dismissal path: it
+    // happens at most once per Select, does nothing when no Select is pending
+    // (the usual case), reads no Position or Storage, and never throws.
+    // navigationPending stays set: showing the view again still rebuilds the
+    // page for the new index. A nearby-only page leaves the saved favourite
+    // alone, as the navigation does.
+    (:nearby)
+    private function commitPendingSelection() as Void {
+        if (!navigationPending || pendingSelectionSaved || pages.size() == 0 ||
+            currentStopIndex >= pages.size()) {
+            return;
+        }
+        pendingSelectionSaved = true;
+        try {
+            injectCommitFault();
+            ChristchurchBusDataCache.rememberFavouritePage(pages[currentStopIndex], favourites);
+        } catch (e) {
+            Utils.log("Unable to save the selected favourite.");
+        }
+    }
+
+    // Lets a test prove that a failing write is contained.
+    (:debug, :nearby)
+    private function injectCommitFault() as Void {
+        if (commitFault) {
+            throw new Lang.Exception();
+        }
+    }
+
+    (:release, :nearby)
+    private function injectCommitFault() as Void {}
+
+    (:debug, :nearby)
+    function benchFailNextCommit() as Void { commitFault = true; }
 
     function viewShown(view as WatchUi.View) as Void {
         if (view == currentView && !visible) {
@@ -313,6 +359,7 @@ class ChristchurchBusViewManager {
         // the input callback. Coalesce rapid Select presses on the existing
         // refresh timer; do not start another timer on older watches.
         navigationPending = true;
+        pendingSelectionSaved = false;
         refreshTimer.stop();
         delayedRefreshRequested = false;
         refreshTimer.start(method(:onDelayedRefresh), 100, false);

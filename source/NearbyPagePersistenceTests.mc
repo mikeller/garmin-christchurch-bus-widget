@@ -106,3 +106,106 @@ function testSavedFavouriteIsRestoredWhenNearbyIsOff(logger as Logger) as Boolea
     }
     return true;
 }
+
+// Select then Back before the 100 ms navigation timer runs. benchSetup() gives
+// two favourites; "never expires" makes the saved record {"stopId" => id}.
+(:debug, :nearby)
+class PendingSelectFixture {
+    static function manager() as ChristchurchBusViewManager {
+        Properties.setValue("nearbyEnabled", false);
+        var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        NearbyTestSettings.manager = manager;
+        manager.benchSetup(
+            [{"stopId" => 1000, "displayName" => "First"},
+             {"stopId" => 1001, "displayName" => "Second"}] as Array<Dictionary>,
+            new NearbyBudgetLocation());
+        manager.benchSetStarted();
+        Properties.setValue("stopResetTimeMin", -1);
+        return manager;
+    }
+
+    static function savedId() as Object? {
+        var record = Storage.getValue(Constants.LAST_STOP_INDEX_NAME);
+        return record instanceof Dictionary ? (record as Dictionary)["stopId"] : null;
+    }
+}
+
+(:debug, :nearby)
+function pendingSelectBody(logger as Logger, scenario as Number) as Boolean {
+    var key = Constants.LAST_STOP_INDEX_NAME;
+    var manager = PendingSelectFixture.manager();
+    Storage.deleteValue(key);
+    if (scenario == 0) {
+        manager.nextStop();
+        Test.assertEqualMessage(1001, manager.benchSelectedStop(), "Select moved to the second favourite");
+        Test.assertMessage(PendingSelectFixture.savedId() == null, "nothing written on Select itself");
+        manager.benchHideCurrentView();
+        Test.assertEqualMessage(1001, PendingSelectFixture.savedId(),
+            "hiding with a Select pending saves that favourite");
+    } else if (scenario == 1) {
+        Storage.setValue(key, {"stopId" => 1001} as PropertyValueType);
+        manager.benchHideCurrentView();
+        Test.assertEqualMessage(1001, PendingSelectFixture.savedId(),
+            "hiding with no Select pending leaves Storage alone (a write would clear it)");
+    } else if (scenario == 2) {
+        Storage.setValue(key, {"stopId" => 1000} as PropertyValueType);
+        manager.benchFailNextCommit();
+        manager.nextStop();
+        manager.benchHideCurrentView();
+        Test.assertEqualMessage(1000, PendingSelectFixture.savedId(),
+            "a failing write is contained and changes nothing (a write would save 1001)");
+        Test.assertEqualMessage(1001, manager.benchSelectedStop(), "selection unaffected");
+    } else {
+        manager.nextStop();
+        manager.benchHideCurrentView();
+        Test.assertEqualMessage(1001, PendingSelectFixture.savedId(), "first hide saves");
+        Storage.setValue(key, {"stopId" => 1000} as PropertyValueType);
+        manager.benchHideCurrentView();
+        Test.assertEqualMessage(1000, PendingSelectFixture.savedId(),
+            "a repeated hide for the same Select does not write again");
+        manager.nextStop();
+        manager.benchHideCurrentView();
+        Test.assertMessage(PendingSelectFixture.savedId() == null,
+            "a second Select back to the first favourite saves again, which clears the record");
+    }
+    return true;
+}
+
+(:debug, :nearby)
+function pendingSelectScenario(logger as Logger, scenario as Number) as Boolean {
+    var key = Constants.LAST_STOP_INDEX_NAME;
+    var previous = Storage.getValue(key);
+    var previousSetting = Properties.getValue("stopResetTimeMin");
+    var saved = NearbyTestSettings.save();
+    try {
+        return pendingSelectBody(logger, scenario);
+    } finally {
+        NearbyTestSettings.restore(saved);
+        Properties.setValue("stopResetTimeMin", previousSetting);
+        if (previous == null) {
+            Storage.deleteValue(key);
+        } else {
+            Storage.setValue(key, previous as PropertyValueType);
+        }
+    }
+}
+
+(:test, :nearby)
+function testHideWithPendingSelectSavesTheFavourite(logger as Logger) as Boolean {
+    return pendingSelectScenario(logger, 0);
+}
+
+(:test, :nearby)
+function testHideWithoutPendingSelectDoesNotWrite(logger as Logger) as Boolean {
+    return pendingSelectScenario(logger, 1);
+}
+
+(:test, :nearby)
+function testPendingSelectWriteFailureIsContained(logger as Logger) as Boolean {
+    return pendingSelectScenario(logger, 2);
+}
+
+(:test, :nearby)
+function testRepeatedHideSavesOnceAndNextSelectSavesAgain(logger as Logger) as Boolean {
+    return pendingSelectScenario(logger, 3);
+}
