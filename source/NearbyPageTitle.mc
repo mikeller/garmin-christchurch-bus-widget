@@ -261,7 +261,8 @@ class NearbyPageTitle {
                     cut = space as Number;
                 }
                 if (cut <= 0) {
-                    break;
+                    // Not even one character fits: the name cannot be shown.
+                    return null;
                 }
                 result.add(remaining.substring(0, cut) as String);
                 remaining = remaining.substring(cut, remaining.length()) as String;
@@ -277,6 +278,13 @@ class NearbyPageTitle {
                     result.add(remaining);
                 } else if (cut > 0) {
                     result.add(remaining.substring(0, cut) + "...");
+                } else if (width("...", measure, dc, font) <= limit) {
+                    // Only the marker fits, but the omission is still shown.
+                    result.add("...");
+                } else {
+                    // Neither a character nor the marker fits: report that the
+                    // name does not fit instead of silently dropping the line.
+                    return null;
                 }
             }
         }

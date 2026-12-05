@@ -112,3 +112,18 @@ function testStreetSuffixStaysWithItsStreetBeforeASlash(logger as Logger) as Boo
     Test.assertEqualMessage("Main Rd /", (rd as Array)[0], "Rd also stays with its street");
     return true;
 }
+
+(:test, :nearby)
+function testTruncationNeverDropsTheLastNameLineSilently(logger as Logger) as Boolean {
+    var measured = new NearbyPageTitleTestMeasure();
+    var marker = NearbyPageTitle.truncate("Extremely", null, [30], measured);
+    Test.assertMessage(marker != null, "the marker alone fits 30 px");
+    Test.assertEqualMessage("...", (marker as Array)[0], "the omission is shown");
+    Test.assertMessage(NearbyPageTitle.truncate("Extremely", null, [20], measured) == null,
+        "a line too narrow even for the marker is reported as not fitting");
+    Test.assertMessage(NearbyPageTitle.truncate("Extremely Long Name", "99 m",
+        [5, 100], measured) == null, "a first line that holds no character is reported");
+    var normal = NearbyPageTitle.truncate("Extremely", null, [60], measured);
+    Test.assertEqualMessage("Ext...", (normal as Array)[0], "normal truncation is unchanged");
+    return true;
+}
