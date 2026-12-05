@@ -10,6 +10,8 @@ function testNearbyUnavailableReasons(logger as Logger) as Boolean {
         NearbyUnavailableReason.forTile(-300), "timeout code");
     Test.assertEqualMessage(NearbyUnavailableReason.OUTSIDE_COVERAGE,
         NearbyUnavailableReason.forTile(-400), "404 mapping");
+    Test.assertEqualMessage(NearbyUnavailableReason.OUTSIDE_COVERAGE,
+        NearbyUnavailableReason.forTile(404), "404 with a JSON body");
     Test.assertEqualMessage(NearbyUnavailableReason.SERVICE_ERROR,
         NearbyUnavailableReason.forTile(503), "HTTP status");
     Test.assertEqualMessage(NearbyUnavailableReason.NETWORK_ERROR,

@@ -13,7 +13,9 @@ class NearbyUnavailableReason {
         // Connect IQ represents an HTTP 404 as -400. The tile publisher
         // creates a file for every covered area, including empty tiles, so a
         // missing tile is coverage rather than "no departures".
-        if (responseCode == -400) {
+        // A server that answers with valid JSON passes its status through, so a
+        // custom tile server's 404 arrives as 404 rather than -400.
+        if (responseCode == -400 || responseCode == 404) {
             return OUTSIDE_COVERAGE;
         }
         if (responseCode == -104) {
