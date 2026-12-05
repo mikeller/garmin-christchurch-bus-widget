@@ -31,6 +31,10 @@ class ChristchurchBusViewManager {
     (:nearby) private var favouriteEntries as Array = [] as Array;
     (:nearby) private var departureCandidates as Array = [] as Array;
     (:nearby) private var departureFavourites as Array = [] as Array;
+    // Candidate rows of stops that left the shortlist inside one tile session,
+    // newest last and bounded, so a stop that returns keeps what was observed.
+    (:nearby) private var departureHistory as Array = [] as Array;
+    (:nearby) private static const MAX_HISTORY = 8;
     (:nearby) private var seedCursor as Number = 0;
     (:nearby) private var seedPending as Boolean = false;
     (:nearby) private var candidateInFlight as Number?;
@@ -608,6 +612,7 @@ class ChristchurchBusViewManager {
         favouriteEntries = [];
         departureCandidates = [];
         departureFavourites = [];
+        departureHistory = [];
         seedCursor = 0;
         seedPending = false;
         titleStopId = null;
@@ -702,6 +707,7 @@ class ChristchurchBusViewManager {
         if (!keepHistory) {
             recheckAt = {} as Dictionary<Number, Number>;
             candidateAttempted = {} as Dictionary<Number, Boolean>;
+            departureHistory = [];
         }
         titleStopId = null;
         titleRows = null;
@@ -714,6 +720,9 @@ class ChristchurchBusViewManager {
                 var row = stops[j] as Array;
                 if (row[NearbyStopMaths.STOP_CODE] == id) {
                     var prior = keepHistory ? previousDepartureEntry(previousCandidates, id) : null;
+                    if (prior == null && keepHistory) {
+                        prior = previousDepartureEntry(departureHistory, id);
+                    }
                     var candidateEntry = [id, NearbyStopMaths.distanceSquared(
                         row[NearbyStopMaths.STOP_LAT_E5] as Number,
                         row[NearbyStopMaths.STOP_LON_E5] as Number, latest[0], latest[1]),
@@ -727,6 +736,9 @@ class ChristchurchBusViewManager {
                     break;
                 }
             }
+        }
+        if (keepHistory) {
+            rememberDeparted(previousCandidates);
         }
         departureFavourites = [];
         for (var i = 0; i < stops.size(); i++) { NearbyWorkCount.iteration();
@@ -820,6 +832,30 @@ class ChristchurchBusViewManager {
             break; // At most one Storage read and one 32-visit parse per tick.
         }
         seedPending = seedCursor < count;
+    }
+
+    // Keep the rows of stops that have just left the shortlist, drop those
+    // that are back in it, and bound the total, oldest first.
+    (:nearby)
+    private function rememberDeparted(previous as Array) as Void {
+        var kept = [] as Array;
+        for (var h = 0; h < departureHistory.size(); h++) { NearbyWorkCount.iteration();
+            var old = departureHistory[h] as Array;
+            if (previousDepartureEntry(departureCandidates, old[0] as Number) == null) {
+                kept.add(old);
+            }
+        }
+        for (var p = 0; p < previous.size(); p++) { NearbyWorkCount.iteration();
+            var row = previous[p] as Array;
+            if (previousDepartureEntry(departureCandidates, row[0] as Number) == null &&
+                previousDepartureEntry(kept, row[0] as Number) == null) {
+                kept.add(row);
+            }
+        }
+        while (kept.size() > MAX_HISTORY) {
+            kept = kept.slice(1, null) as Array;
+        }
+        departureHistory = kept;
     }
 
     (:nearby)

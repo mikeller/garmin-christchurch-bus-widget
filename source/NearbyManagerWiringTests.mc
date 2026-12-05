@@ -181,6 +181,48 @@ function testDistanceUpdateReachesEveryListAPageRebuildReads(logger as Logger) a
     return true;
 }
 
+(:test, :nearby)
+function testObservedCoverageSurvivesLeavingAndReturningToTheShortlist(logger as Logger) as Boolean {
+    var previous = Properties.getValue("nearbyEnabled");
+    var previousCount = Properties.getValue("nearbyStopsToShow");
+    var manager = null as ChristchurchBusViewManager?;
+    try {
+        Properties.setValue("nearbyEnabled", false);
+        manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        Properties.setValue("nearbyEnabled", true);
+        Properties.setValue("nearbyStopsToShow", 1);
+        var location = new NearbyBudgetLocation();
+        manager.benchSetup([] as Array<Dictionary>, location);
+        var tile = {"v" => 1, "g" => "2026-11-20", "s" => [
+            [1001, -4349999, 17260000, "A"], [1002, -4349995, 17260000, "B"],
+            [1003, -4349990, 17260000, "C"], [1004, -4349980, 17260000, "D"],
+            [1005, -4349970, 17260000, "E"]]} as Dictionary;
+        manager.onTile(ChristchurchBusTileReader.READY, tile, false);
+        var first = manager.benchCandidateState(1001) as Array;
+        first[2] = ["key"] as Array;
+        first[8] = true;
+        // The user walks north: stop 1001 drops to fifth and leaves the four
+        // candidates (one page plus three) without a change of tile.
+        location.moveTo(-4349960, 17260000);
+        manager.onTile(ChristchurchBusTileReader.READY, tile, false);
+        Test.assertMessage(manager.benchCandidateState(1001) == null,
+            "the stop has left the shortlist");
+        location.moveTo(-4350000, 17260000);
+        manager.onTile(ChristchurchBusTileReader.READY, tile, false);
+        var back = manager.benchCandidateState(1001);
+        Test.assertMessage(back != null, "the stop is back in the shortlist");
+        Test.assertMessage((back as Array)[2] != null && (back as Array)[8] == true,
+            "what was observed for the stop is kept for the tile session");
+    } finally {
+        if (manager != null) {
+            manager.stop();
+        }
+        Properties.setValue("nearbyEnabled", previous);
+        Properties.setValue("nearbyStopsToShow", previousCount);
+    }
+    return true;
+}
+
 // Exercise the manager's real response, page-preservation and navigation
 // callbacks with a fake reader; neither HTTP nor a timer tick is required.
 (:test, :nearby)
