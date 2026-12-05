@@ -162,8 +162,16 @@ class ChristchurchBusViewManager {
             (nearbyLocation as NearbyLocation).start(method(:onNearbyLocation));
             initializeNearbyPages();
         } else {
-            // There is no rebuild when nearby is off; log the single-page
-            // decision too, so debug runs can distinguish a disabled setting.
+            // There is no rebuild when nearby is off, and rebuildPages() is
+            // the only code that applies the remembered favourite, so apply
+            // it here. Index 0 stays the fallback when it is no longer valid.
+            if (savedStopId != null) {
+                currentStopIndex = NearbyPageOrder.preserve(
+                    {"stopId" => savedStopId} as Dictionary, pages, 0);
+            }
+            savedStopId = null;
+            // Log the single-page decision too, so debug runs can distinguish
+            // a disabled setting.
             logPageDecision();
         }
         if (pages.size() > 0 && !ChristchurchBusAppProperties.nearbyEnabled()) {

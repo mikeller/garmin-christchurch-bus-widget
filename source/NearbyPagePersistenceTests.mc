@@ -66,3 +66,43 @@ function testLastStopIndexUpgrade(logger as Logger) as Boolean {
     }
     return true;
 }
+
+(:test, :nearby)
+function testSavedFavouriteIsRestoredWhenNearbyIsOff(logger as Logger) as Boolean {
+    var key = Constants.LAST_STOP_INDEX_NAME;
+    var previous = Storage.getValue(key);
+    var previousSetting = ChristchurchBusAppProperties.getStopResetTimeMin();
+    var previousNearby = Properties.getValue("nearbyEnabled");
+    var manager = null as ChristchurchBusViewManager?;
+    try {
+        Properties.setValue("stopResetTimeMin", -1);
+        Properties.setValue("nearbyEnabled", false);
+        Storage.setValue(key, {"stopId" => 53091} as PropertyValueType);
+        manager = new ChristchurchBusViewManager([
+            {"stopId" => 53090, "displayName" => "First"},
+            {"stopId" => 53091, "displayName" => "Second"}
+        ] as Array<Dictionary>);
+        Test.assertEqualMessage(53091, (manager as ChristchurchBusViewManager).benchSelectedStop(),
+            "the remembered favourite is shown first, not index 0");
+        (manager as ChristchurchBusViewManager).stop();
+        Storage.setValue(key, {"stopId" => 53999} as PropertyValueType);
+        manager = new ChristchurchBusViewManager([
+            {"stopId" => 53090, "displayName" => "First"},
+            {"stopId" => 53091, "displayName" => "Second"}
+        ] as Array<Dictionary>);
+        Test.assertEqualMessage(53090, (manager as ChristchurchBusViewManager).benchSelectedStop(),
+            "an unknown remembered stop falls back to the first favourite");
+    } finally {
+        if (manager != null) {
+            (manager as ChristchurchBusViewManager).stop();
+        }
+        Properties.setValue("stopResetTimeMin", previousSetting);
+        Properties.setValue("nearbyEnabled", previousNearby);
+        if (previous == null) {
+            Storage.deleteValue(key);
+        } else {
+            Storage.setValue(key, previous as PropertyValueType);
+        }
+    }
+    return true;
+}
