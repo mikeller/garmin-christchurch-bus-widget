@@ -129,7 +129,7 @@ class ChristchurchBusView extends BaseChristchurchBusView {
                     }
                 }
             } else {
-                errorMessage = noDepartureMessage(visits);
+                errorMessage = noDepartureMessage(visits, now);
             }
 
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
@@ -139,11 +139,27 @@ class ChristchurchBusView extends BaseChristchurchBusView {
         }
     }
 
-    // An empty successful payload has no departures; an unrenderable
-    // non-empty payload is uncertain, not proof that buses have stopped.
-    static function noDepartureMessage(visits as Array?) as String {
-        return visits == null || visits.size() == 0 ?
-            Constants.NO_BUSES_STRING : Constants.NO_INFORMATION_STRING;
+    // An empty successful payload, or one whose every visit has a valid time
+    // that has passed, has no more buses. A payload that holds anything else
+    // but could not be rendered (an unusable visit or time, or a live visit
+    // that did not fit) is uncertain, not proof that buses have stopped.
+    static function noDepartureMessage(visits as Array?, now as Time.Moment) as String {
+        if (visits == null || (visits as Array).size() == 0) {
+            return Constants.NO_BUSES_STRING;
+        }
+        for (var i = 0; i < (visits as Array).size(); i++) {
+            var visit = (visits as Array)[i];
+            if (!(visit instanceof Dictionary) ||
+                !((visit as Dictionary)["ExpectedDepartureTime"] instanceof String)) {
+                return Constants.NO_INFORMATION_STRING;
+            }
+            var departure = Utils.parseIsoDate(
+                (visit as Dictionary)["ExpectedDepartureTime"] as String);
+            if (departure == null || (departure as Time.Moment).compare(now) >= 0) {
+                return Constants.NO_INFORMATION_STRING;
+            }
+        }
+        return Constants.NO_BUSES_STRING;
     }
 
    (:roundScreen)

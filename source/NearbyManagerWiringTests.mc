@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.Application.Properties;
 import Toybox.Test;
+import Toybox.Time;
 
 (:test, :nearby)
 class NearbySelectProbe {
@@ -32,12 +33,25 @@ function testEmptyNearbyPayloadKeepsPageAndShowsStatus(logger as Logger) as Bool
     Test.assertEqualMessage(1002,
         (NearbyDepartureCoverage.select(stops, [] as Array, 3)[1] as Array)[0],
         "empty stop remains visible");
+    var now = Time.now();
     Test.assertEqualMessage(Constants.NO_BUSES_STRING,
-        ChristchurchBusView.noDepartureMessage(empty["MonitoredStopVisit"] as Array),
+        ChristchurchBusView.noDepartureMessage(empty["MonitoredStopVisit"] as Array, now),
         "successful empty payload shows no more buses");
     Test.assertEqualMessage(Constants.NO_INFORMATION_STRING,
-        ChristchurchBusView.noDepartureMessage([shared] as Array),
+        ChristchurchBusView.noDepartureMessage([shared] as Array, now),
         "unrenderable non-empty payload is not called empty");
+    var past = {"ExpectedDepartureTime" => "2020-11-20T12:00:00Z"} as Dictionary;
+    var future = {"ExpectedDepartureTime" => "2030-11-20T12:00:00Z"} as Dictionary;
+    var unusable = {"ExpectedDepartureTime" => "soon"} as Dictionary;
+    Test.assertEqualMessage(Constants.NO_BUSES_STRING,
+        ChristchurchBusView.noDepartureMessage([past, past] as Array, now),
+        "every visit departed shows no more buses");
+    Test.assertEqualMessage(Constants.NO_INFORMATION_STRING,
+        ChristchurchBusView.noDepartureMessage([past, unusable] as Array, now),
+        "an unparsable time is uncertain");
+    Test.assertEqualMessage(Constants.NO_INFORMATION_STRING,
+        ChristchurchBusView.noDepartureMessage([past, future] as Array, now),
+        "a live visit that was not drawn is uncertain");
     Test.assertMessage(!ChristchurchBusDataReader.hasVisits(empty["MonitoredStopVisit"] as Array),
         "empty response has no visit from which to persist a stop name");
     Test.assertMessage(ChristchurchBusDataReader.hasVisits([shared] as Array),
