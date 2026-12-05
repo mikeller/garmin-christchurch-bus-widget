@@ -255,9 +255,17 @@ class NearbyLocation {
 
     private function notify() as Void {
         if (callback != null) {
-            (callback as Method).invoke();
+            // notify() runs from startup, timers and the location listener. A
+            // failure in the manager's callback must not escape them and end
+            // the widget, so contain and log it.
+            try {
+                (callback as Method).invoke();
+            } catch (e) {
+                Utils.log("Unable to apply a nearby location update.");
+            }
         }
     }
+
     private function disableEvents() as Void {
         try {
             Position.enableLocationEvents(Position.LOCATION_DISABLE, null);
