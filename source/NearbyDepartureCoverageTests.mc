@@ -603,3 +603,150 @@ function testNearbyLapsingKeyIsReportedAsAChange(logger as Logger) as Boolean {
     Test.assertEqualMessage(1, (provider[2] as Array).size(), "only the live key remains");
     return true;
 }
+
+(:debug, :nearby)
+class LapseFixture {
+    // A one-visit response for the given line and destination.
+    static function response(validUntil as String?, line as String, destination as String,
+                             departure as String) as Dictionary {
+        var data = {"MonitoredStopVisit" => [
+            {"PublishedLineName" => line, "DestinationName" => destination,
+             "ExpectedDepartureTime" => departure}
+        ]} as Dictionary;
+        if (validUntil != null) {
+            data["ValidUntil"] = validUntil;
+        }
+        return data;
+    }
+
+    static function epoch(text as String) as Number {
+        return (Utils.parseIsoDate(text) as Time.Moment).value();
+    }
+}
+
+(:test, :nearby)
+function testNearbyKeyLapsesAtValidUntilPlusGrace(logger as Logger) as Boolean {
+    var now = Time.now();
+    var validUntil = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(30)));
+    var far = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(3600)));
+    var data = LapseFixture.response(validUntil, "8", "City", far);
+    var key = (NearbyDepartureCoverage.keys(data) as Array)[0] as String;
+    var times = NearbyDepartureCoverage.lapseTimes(data) as Dictionary;
+    Test.assertEqualMessage(LapseFixture.epoch(validUntil) + NearbyDepartureCoverage.LAPSE_GRACE_S,
+        times[key], "a far departure is bounded by ValidUntil plus the grace");
+    Test.assertEqualMessage(90, NearbyDepartureCoverage.LAPSE_GRACE_S, "the grace is 90 s");
+
+    var soon = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(40)));
+    times = NearbyDepartureCoverage.lapseTimes(
+        LapseFixture.response(validUntil, "8", "City", soon)) as Dictionary;
+    Test.assertEqualMessage(LapseFixture.epoch(soon), times[key],
+        "a departure earlier than ValidUntil plus the grace lapses at the departure");
+    return true;
+}
+
+(:test, :nearby)
+function testNearbyLapseFallsBackToTheDepartureWithoutAUsableValidUntil(logger as Logger) as Boolean {
+    var far = NearbyDepartureCoverageTestData.utcIso(Time.now().add(new Time.Duration(3600)));
+    var expected = LapseFixture.epoch(far);
+    var inputs = [null, "soon", "2026-13-40T99:99:99Z", ""] as Array;
+    for (var i = 0; i < inputs.size(); i++) {
+        var data = LapseFixture.response(inputs[i] as String?, "8", "City", far);
+        var key = (NearbyDepartureCoverage.keys(data) as Array)[0] as String;
+        var times = NearbyDepartureCoverage.lapseTimes(data) as Dictionary;
+        Test.assertEqualMessage(expected, times[key],
+            "no usable ValidUntil leaves the departure bound, as before: " + i);
+    }
+    var numeric = LapseFixture.response(null, "8", "City", far);
+    numeric["ValidUntil"] = 12345;
+    var key = (NearbyDepartureCoverage.keys(numeric) as Array)[0] as String;
+    Test.assertEqualMessage(expected,
+        (NearbyDepartureCoverage.lapseTimes(numeric) as Dictionary)[key],
+        "a ValidUntil that is not text leaves the departure bound");
+    // A ValidUntil at the end of the 32-bit epoch must not wrap when the grace
+    // is added: the key must not lapse early or late because of it.
+    var edge = LapseFixture.response("2038-01-19T03:14:07Z", "8", "City", far);
+    Test.assertEqualMessage(expected,
+        (NearbyDepartureCoverage.lapseTimes(edge) as Dictionary)[key],
+        "the grace cannot wrap the epoch");
+    return true;
+}
+
+(:test, :nearby)
+function testNearbyReobservedKeyTakesTheLatestLapseTime(logger as Logger) as Boolean {
+    var now = Time.now().value();
+    var city = NearbyDepartureCoverage.keys(NearbyDepartureCoverageTestData.data("8", "City"))
+        as Array;
+    var provider = [2001, 1l, null, true, null, null,
+        {} as Dictionary<String, Number>, false] as Array;
+    NearbyDepartureCoverage.mergeKeys(provider, city, {city[0] => now + 1000} as Dictionary);
+    NearbyDepartureCoverage.mergeKeys(provider, city, {city[0] => now + 100} as Dictionary);
+    Test.assertEqualMessage(now + 100, (provider[6] as Dictionary)[city[0]],
+        "a later response replaces the lapse time, even with an earlier one");
+    NearbyDepartureCoverage.mergeKeys(provider, city, {city[0] => now + 500} as Dictionary);
+    Test.assertEqualMessage(now + 500, (provider[6] as Dictionary)[city[0]],
+        "and re-observation extends it again");
+    return true;
+}
+
+(:test, :nearby)
+function testNearbyAbsentKeyKeepsItsLapseTimeAndNothingFlickers(logger as Logger) as Boolean {
+    var now = Time.now();
+    var validUntil = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(60)));
+    var departure = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(1800)));
+    var cityResponse = LapseFixture.response(validUntil, "8", "City", departure);
+    var airportResponse = LapseFixture.response(validUntil, "9", "Airport", departure);
+    var both = {"ValidUntil" => validUntil, "MonitoredStopVisit" => [
+        (cityResponse["MonitoredStopVisit"] as Array)[0],
+        (airportResponse["MonitoredStopVisit"] as Array)[0]]} as Dictionary;
+    var airportKey = (NearbyDepartureCoverage.keys(airportResponse) as Array)[0] as String;
+    var provider = [2001, 1l, null, true, null, null,
+        {} as Dictionary<String, Number>, false] as Array;
+    Test.assertMessage(NearbyDepartureCoverage.observe(provider, both), "first response");
+    var lapse = LapseFixture.epoch(validUntil) + NearbyDepartureCoverage.LAPSE_GRACE_S;
+    Test.assertEqualMessage(lapse, (provider[6] as Dictionary)[airportKey], "bounded by the grace");
+    // The next normal response omits the Airport service for a moment.
+    Test.assertMessage(!NearbyDepartureCoverage.observe(provider, cityResponse),
+        "nothing lapsed, so nothing to reselect");
+    Test.assertEqualMessage(2, (provider[2] as Array).size(),
+        "the Airport key is still held: one response that omits it does not flicker");
+    Test.assertEqualMessage(lapse, (provider[6] as Dictionary)[airportKey],
+        "and keeps the lapse time of the response that last listed it");
+    var candidate = NearbyDepartureCoverageTestData.prepare(
+        [[1002, 4l, airportResponse, false]] as Array);
+    Test.assertEqualMessage(0,
+        (NearbyDepartureCoverage.split(candidate, [provider], 1)[0] as Array).size(),
+        "so it still covers a farther Airport-only stop");
+    // Once its lapse time has passed without being listed again, it stops.
+    var index = provider[6] as Dictionary;
+    index[airportKey] = now.value() - 1;
+    Test.assertMessage(NearbyDepartureCoverage.observe(provider, cityResponse),
+        "the lapse is reported for reselection");
+    Test.assertEqualMessage(1,
+        (NearbyDepartureCoverage.split(candidate, [provider], 1)[0] as Array).size(),
+        "and the farther stop is back");
+    return true;
+}
+
+(:test, :nearby)
+function testNearbyLapseTimeDoesNotChangeTheFailSafeCases(logger as Logger) as Boolean {
+    var now = Time.now();
+    var validUntil = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(60)));
+    var departure = NearbyDepartureCoverageTestData.utcIso(now.add(new Time.Duration(1800)));
+    var good = LapseFixture.response(validUntil, "8", "City", departure);
+    var provider = [2001, 1l, null, true, null, null,
+        {} as Dictionary<String, Number>, false, false] as Array;
+    NearbyDepartureCoverage.observe(provider, good);
+    Test.assertMessage(provider[2] != null, "coverage established");
+    Test.assertMessage(NearbyDepartureCoverage.observe(provider, null), "a stale or invalid answer");
+    Test.assertMessage(provider[2] == null, "revokes every key, whatever its lapse time");
+    NearbyDepartureCoverage.observe(provider, good);
+    var errored = {"ErrorCondition" => "No trips on stop.", "ValidUntil" => validUntil,
+        "MonitoredStopVisit" => good["MonitoredStopVisit"]} as Dictionary;
+    Test.assertMessage(NearbyDepartureCoverage.lapseTimes(errored) == null, "no times from an error");
+    Test.assertMessage(NearbyDepartureCoverage.observe(provider, errored), "an error revokes");
+    Test.assertMessage(provider[2] == null, "keys cleared");
+    var undated = LapseFixture.response(null, "8", "City", departure);
+    Test.assertMessage(!NearbyDepartureCoverage.observeResponse([provider] as Array, [] as Array,
+        2001, undated, true, false, true), "a live response without ValidUntil still gives no coverage");
+    return true;
+}

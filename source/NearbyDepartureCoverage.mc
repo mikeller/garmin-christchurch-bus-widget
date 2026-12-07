@@ -7,14 +7,51 @@ import Toybox.Time;
 class NearbyDepartureCoverage {
     static const MAX_VISITS = 32;
     static const MAX_SESSION_KEYS = 32;
+    // How long past the end of the response that last listed it a key goes on
+    // covering. A provider is requested again only once its cached response
+    // has expired, at the first refresh tick (Constants.REFRESH_DELAY_S, 10 s)
+    // after that, and the request can take up to DEPARTURE_TIMEOUT_S (15 s);
+    // with up to 21 pages and eight requests per cycle a stop can also wait
+    // two or three cycles for its turn. So the gap between a response expiring
+    // and the next one is at most about 45 s, and 90 s leaves twice that, so a
+    // service that is still listed never lapses between two normal responses.
+    static const LAPSE_GRACE_S = 90;
 
     static function keys(data as Dictionary?) as Array? {
         var parsed = parse(data);
         return parsed == null ? null : (parsed as Array)[0] as Array;
     }
 
-    // [keys, departure epoch by key] for the live visits of a usable response,
-    // or null. The epoch is the latest departure seen for that key.
+    // The epoch by key at which each key of a usable response stops covering,
+    // or null: min(latest departure listed for the key, ValidUntil + the
+    // grace). A missing or unparsable ValidUntil leaves just the departure,
+    // which can only make a key last as long as it did before, never longer.
+    static function lapseTimes(data as Dictionary?) as Dictionary? {
+        var parsed = parse(data);
+        return parsed == null ? null : (parsed as Array)[1] as Dictionary;
+    }
+
+    // The latest epoch up to which a response keeps a key covering.
+    private static function validityBound(data as Dictionary) as Number {
+        var until = data["ValidUntil"];
+        if (!(until instanceof String)) {
+            return NO_EXPIRY;
+        }
+        try {
+            var moment = Utils.parseIsoDate(until as String);
+            if (moment == null) {
+                return NO_EXPIRY;
+            }
+            var value = (moment as Time.Moment).value();
+            // Never let the sum wrap a 32-bit Number.
+            return value > NO_EXPIRY - LAPSE_GRACE_S ? NO_EXPIRY : value + LAPSE_GRACE_S;
+        } catch (e) {
+            return NO_EXPIRY;
+        }
+    }
+
+    // [keys, lapse epoch by key] for the live visits of a usable response, or
+    // null. See lapseTimes().
     private static function parse(data as Dictionary?) as Array? {
         if (data == null || data["ErrorCondition"] != null) {
             return null;
@@ -76,7 +113,18 @@ class NearbyDepartureCoverage {
         // A valid response containing only departed visits is equivalent to
         // no live coverage. Keep the stop rather than treating an empty key
         // set as proof that another stop covers it.
-        return result.size() == 0 ? null : [result, seen] as Array;
+        if (result.size() == 0) {
+            return null;
+        }
+        var bound = validityBound(data as Dictionary);
+        for (var k = 0; k < result.size(); k++) {
+            NearbyWorkCount.iteration();
+            var resultKey = result[k] as String;
+            if ((seen[resultKey] as Number) > bound) {
+                seen[resultKey] = bound;
+            }
+        }
+        return [result, seen] as Array;
     }
 
     // Monkey C String has no trim(). Keep the source fields unchanged, and
@@ -162,8 +210,10 @@ class NearbyDepartureCoverage {
         return true;
     }
 
-    // Entry index 6 maps each accumulated key to the epoch at which its latest
-    // observed departure leaves; a key covers another stop only until then.
+    // Entry index 6 maps each accumulated key to the epoch at which it stops
+    // covering another stop: min(its latest listed departure, ValidUntil +
+    // LAPSE_GRACE_S) as set by the latest response that listed it. A key that
+    // a later response no longer lists keeps that time and lapses at it.
     // A key without a recorded time (a hand-built entry) does not expire.
     static const NO_EXPIRY = 2147483647;
 
@@ -176,7 +226,8 @@ class NearbyDepartureCoverage {
     // already observed keys unless the response exceeds the safety bound.
     // Keys whose departures have all left are dropped first: they no longer
     // cover anything, so they must not keep occupying the session cap either.
-    // A key seen again with a later departure covers until that departure.
+    // A key seen again takes the lapse time of that response, replacing the
+    // earlier one rather than keeping the later of the two.
     static function mergeInto(entry as Array, fresh as Array?) as Boolean {
         return mergeKeys(entry, fresh, null);
     }
@@ -218,7 +269,7 @@ class NearbyDepartureCoverage {
                 accumulated.add(key);
                 kept[key] = until;
                 changed = true;
-            } else if ((kept[key] as Number) < until) {
+            } else {
                 kept[key] = until;
             }
         }

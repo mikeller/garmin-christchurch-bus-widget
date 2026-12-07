@@ -299,6 +299,11 @@ function testCompletedResponseReachesAStopInTheHistory(logger as Logger) as Bool
         var back = manager.benchCandidateState(1001) as Array;
         Test.assertEqualMessage(2, (back[2] as Array).size(),
             "the stop returns with the key from the response as well as the old one");
+        var airport = (NearbyDepartureCoverage.keys(
+            NearbyDepartureCoverageTestData.data("9", "Airport")) as Array)[0] as String;
+        Test.assertMessage((back[6] as Dictionary)[airport] instanceof Number &&
+            ((back[6] as Dictionary)[airport] as Number) > Time.now().value(),
+            "the response's key carries its own lapse time, still ahead");
     } finally {
         if (manager != null) {
             manager.stop();
