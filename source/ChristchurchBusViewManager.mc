@@ -1117,7 +1117,12 @@ class ChristchurchBusViewManager {
             traceDepartureRead();
             cached = ChristchurchBusDataCache.tryGetCachedData(id, true);
         }
-        if (cached != null) {
+        // An expired record is only a preview of what the refresh will
+        // replace, so show it only if it still has a departure to draw. Left
+        // alone, the empty page above is the loading state; showing the record
+        // would claim that there are no more buses before the refresh answers.
+        if (cached != null && (fresh != null || ChristchurchBusView.hasDrawnDeparture(
+                cached["MonitoredStopVisit"] as Array?, Time.now()))) {
             onBusDataReady(cached, id, false, fresh == null);
         }
         refreshBusStopCache(currentStopIndex);
@@ -1396,6 +1401,9 @@ class ChristchurchBusViewManager {
             } else {
                 var departures = new ChristchurchBusView(data as Dictionary<String, String or Array>,
                     currentPageTitle, updateFailed[handle] == true, subtitle, suffix);
+                // A stale record is cached, not current: it is drawn only as
+                // departures (see ChristchurchBusView.emptyText()).
+                departures.setCachedOnly(dataIsStale);
                 departures.setStaleNearbyPosition(stalePosition());
                 departures.setFixSource(nearbyLocation);
                 if (currentDistance != null) {

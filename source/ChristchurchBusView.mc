@@ -15,11 +15,25 @@ class ChristchurchBusView extends BaseChristchurchBusView {
     private static var fittedStartY as Number = -1;
     private static var fittedVisits as Array?;
     private static var fittedX as Number = 0;
+    // True while the data is a cached record that is no longer valid, shown
+    // before the request for it has answered or after it failed. Such a record
+    // may only be drawn as departures: with none left to draw it must not say
+    // anything, least of all that there are no more buses.
+    private var cachedOnly as Boolean = false;
         
     function initialize(data as Dictionary<String, String or Array>, displayName as String, dataIsStale as Boolean, subtitle as String?, distanceSuffix as String?) {
         BaseChristchurchBusView.initialize(displayName, dataIsStale, subtitle, distanceSuffix);
 
         self.data = data;
+    }
+
+    function setCachedOnly(cachedOnly as Boolean) as Void {
+        self.cachedOnly = cachedOnly;
+    }
+
+    // The text for a page with no departure to draw, or null for none.
+    function emptyPageText(now as Time.Moment) as String? {
+        return emptyText(data, cachedOnly, now);
     }
 
     function onUpdate(dc as Dc) as Void {
@@ -52,15 +66,12 @@ class ChristchurchBusView extends BaseChristchurchBusView {
             if (visitsToFit != null) {
                 while (rows.size() < linesToShow && index < visitsToFit.size()) {
                     var visitToFit = visitsToFit[index];
-                    var departureText = visitToFit["ExpectedDepartureTime"] as String?;
-                    var departure = departureText != null ? Utils.parseIsoDate(departureText) : null;
-                    if (departure != null) {
-                        var difference = departure.compare(now);
-                        if (difference >= 0) {
-                            var wait = (difference / 60).format("%02d") + ":" + (difference % 60).format("%02d");
-                            rows.add([wait, visitToFit["PublishedLineName"],
-                                      visitToFit["DestinationName"], visitToFit["VehicleAtStop"] == true]);
-                        }
+                    var departure = departureOf(visitToFit);
+                    if (isDrawn(departure, now)) {
+                        var difference = (departure as Time.Moment).compare(now);
+                        var wait = (difference / 60).format("%02d") + ":" + (difference % 60).format("%02d");
+                        rows.add([wait, visitToFit["PublishedLineName"],
+                                  visitToFit["DestinationName"], visitToFit["VehicleAtStop"] == true]);
                     }
                     index++;
                 }
@@ -102,34 +113,9 @@ class ChristchurchBusView extends BaseChristchurchBusView {
                 lineCount++;
             }
         } else {
-            var errorMessage = "";
-            var errorCondition = data["ErrorCondition"] as Dictionary<String, String or Dictionary>?;
-            if (errorCondition != null) {
-                errorMessage = Constants.UNKNOWN_ERROR_STRING;
-                var errorKeys = errorCondition.keys();
-                var error = null;
-                for (var i = 0; i < errorKeys.size(); i++) {
-                    if (!"Description".equals(errorKeys[i])) {
-                        error = errorKeys[i];
-
-                        break;
-                    }
-                }
-                if (error != null) {
-                    var errorText = (errorCondition[error] as Dictionary<String, String>)["ErrorText"];
-                    if ("OtherError".equals(error) && "No trips on stop.".equals(errorText)) {
-                        errorMessage = Constants.NO_BUSES_STRING;
-                    } else {
-                        errorMessage = error + ": " + errorText;
-                    }
-                } else {
-                    var errorDescription = errorCondition["Description"] as String?;
-                    if (errorDescription != null) {
-                        errorMessage = errorDescription;
-                    }
-                }
-            } else {
-                errorMessage = noDepartureMessage(visits, now);
+            var errorMessage = emptyText(data, cachedOnly, now);
+            if (errorMessage == null) {
+                return;
             }
 
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
@@ -137,6 +123,77 @@ class ChristchurchBusView extends BaseChristchurchBusView {
                 rowHeight, screenWidth, screenHeight, false),
                 cursorY, Graphics.FONT_XTINY, errorMessage, Graphics.TEXT_JUSTIFY_LEFT);
         }
+    }
+
+    // The text for a page that has no departure to draw. A cached-only record
+    // says nothing: it is not an answer, so neither "no more buses" nor an
+    // error from an earlier response may be presented as current. The page
+    // then reads as loading (or as offline, when the offline icon is shown).
+    static function emptyText(data as Dictionary<String, String or Array>, cachedOnly as Boolean,
+                              now as Time.Moment) as String? {
+        if (cachedOnly) {
+            return null;
+        }
+        var visits = data["MonitoredStopVisit"] as Array<Dictionary>?;
+        var errorMessage = "";
+        var errorCondition = data["ErrorCondition"] as Dictionary<String, String or Dictionary>?;
+        if (errorCondition != null) {
+            errorMessage = Constants.UNKNOWN_ERROR_STRING;
+            var errorKeys = errorCondition.keys();
+            var error = null;
+            for (var i = 0; i < errorKeys.size(); i++) {
+                if (!"Description".equals(errorKeys[i])) {
+                    error = errorKeys[i];
+
+                    break;
+                }
+            }
+            if (error != null) {
+                var errorText = (errorCondition[error] as Dictionary<String, String>)["ErrorText"];
+                if ("OtherError".equals(error) && "No trips on stop.".equals(errorText)) {
+                    errorMessage = Constants.NO_BUSES_STRING;
+                } else {
+                    errorMessage = error + ": " + errorText;
+                }
+            } else {
+                var errorDescription = errorCondition["Description"] as String?;
+                if (errorDescription != null) {
+                    errorMessage = errorDescription;
+                }
+            }
+        } else {
+            errorMessage = noDepartureMessage(visits, now);
+        }
+        return errorMessage;
+    }
+
+    // The visit's departure time, or null when the visit or its time is unusable.
+    static function departureOf(visit as Object?) as Time.Moment? {
+        if (!(visit instanceof Dictionary)) {
+            return null;
+        }
+        var text = (visit as Dictionary)["ExpectedDepartureTime"];
+        return text instanceof String ? Utils.parseIsoDate(text as String) : null;
+    }
+
+    // The one rule for what is drawn: a departure now or in the future. A
+    // departure that is exactly now still shows 00:00. The row builder, the
+    // no-more-buses message and the cached-only decision all use it.
+    static function isDrawn(departure as Time.Moment?, now as Time.Moment) as Boolean {
+        return departure != null && (departure as Time.Moment).compare(now) >= 0;
+    }
+
+    // True when at least one visit would be drawn at now.
+    static function hasDrawnDeparture(visits as Array?, now as Time.Moment) as Boolean {
+        if (visits == null) {
+            return false;
+        }
+        for (var i = 0; i < (visits as Array).size(); i++) {
+            if (isDrawn(departureOf((visits as Array)[i]), now)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // An empty successful payload, or one whose every visit has a valid time
@@ -148,14 +205,8 @@ class ChristchurchBusView extends BaseChristchurchBusView {
             return Constants.NO_BUSES_STRING;
         }
         for (var i = 0; i < (visits as Array).size(); i++) {
-            var visit = (visits as Array)[i];
-            if (!(visit instanceof Dictionary) ||
-                !((visit as Dictionary)["ExpectedDepartureTime"] instanceof String)) {
-                return Constants.NO_INFORMATION_STRING;
-            }
-            var departure = Utils.parseIsoDate(
-                (visit as Dictionary)["ExpectedDepartureTime"] as String);
-            if (departure == null || (departure as Time.Moment).compare(now) >= 0) {
+            var departure = departureOf((visits as Array)[i]);
+            if (departure == null || isDrawn(departure, now)) {
                 return Constants.NO_INFORMATION_STRING;
             }
         }

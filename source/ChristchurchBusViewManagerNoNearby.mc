@@ -105,7 +105,11 @@ class ChristchurchBusViewManager {
         }
         if (handle == currentStopIndex) {
             if (data != null) {
-                currentView = new ChristchurchBusView(data, currentPageTitle, dataIsStale, null, null);
+                var departures = new ChristchurchBusView(data, currentPageTitle, dataIsStale, null, null);
+                // A stale record is cached, not current: it is drawn only as
+                // departures (see ChristchurchBusView.emptyText()).
+                departures.setCachedOnly(dataIsStale);
+                currentView = departures;
             } else {
                 currentView = new BaseChristchurchBusView(currentPageTitle, dataIsStale, null, null);
             }
