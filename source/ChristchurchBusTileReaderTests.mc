@@ -366,3 +366,51 @@ function testTileIsCachedForTheSourceItWasRequestedFrom(logger as Logger) as Boo
     }
     return true;
 }
+
+(:test, :nearby)
+function testResponseFromAnotherSourceDoesNotOverwriteTheCurrentSourcesTile(logger as Logger) as Boolean {
+    var reader = new ChristchurchBusTileReader();
+    reader.useTestIndex();
+    var previousUrl = Properties.getValue("customTilesUrl");
+    try {
+        Storage.deleteValue("nearby:test-index");
+        Storage.deleteValue("nearby:test-swap");
+        // The user is now on source B, which already has a tile for this key.
+        Properties.setValue("customTilesUrl", "https://example.invalid/b");
+        var current = ChristchurchBusTileReader.currentSource();
+        var ownTile = ChristchurchBusTileTestData.tile();
+        var ownRow = (ownTile["s"] as Array)[0] as Array;
+        ownRow[3] = "Own tile of the current source";
+        reader.writeCacheFor("test-swap", ownTile, current);
+        // A request made to source A (the default) completes with a tile.
+        var probe = new TileCallbackProbe(false);
+        reader.benchSetPending("test-swap", probe.method(:onTile),
+            ChristchurchBusTileReader.DEFAULT_URL);
+        reader.onReceiveTile(200, ChristchurchBusTileTestData.tile());
+        Test.assertEqualMessage(1, probe.calls, "one callback");
+        Test.assertEqualMessage(ChristchurchBusTileReader.READY, probe.lastResult,
+            "the current source's own tile is used, not an error");
+        Test.assertMessage(probe.lastStale, "and it is not presented as fresh from this response");
+        var kept = reader.readCache("test-swap", true);
+        Test.assertMessage(kept != null, "the current source's record is still there");
+        var keptRow = ((kept as Dictionary)["s"] as Array)[0] as Array;
+        Test.assertEqualMessage("Own tile of the current source", keptRow[3],
+            "and was not overwritten by the other source's tile");
+
+        // With no tile of its own, the current source gets a service problem.
+        Storage.deleteValue("nearby:test-swap");
+        probe = new TileCallbackProbe(false);
+        reader.benchSetPending("test-swap", probe.method(:onTile),
+            ChristchurchBusTileReader.DEFAULT_URL);
+        reader.onReceiveTile(200, ChristchurchBusTileTestData.tile());
+        Test.assertEqualMessage(ChristchurchBusTileReader.UNAVAILABLE, probe.lastResult,
+            "no tile of its own: the next refresh will request the current source");
+        Test.assertMessage(Storage.getValue("nearby:test-swap") == null,
+            "the other source's tile was not cached");
+    } finally {
+        Properties.setValue("customTilesUrl", previousUrl);
+        Storage.deleteValue("nearby:test-swap");
+        Storage.deleteValue("nearby:test-index");
+    }
+    return true;
+}

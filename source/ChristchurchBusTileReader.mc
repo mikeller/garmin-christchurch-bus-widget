@@ -202,6 +202,16 @@ class ChristchurchBusTileReader {
         return true;
     }
 
+    // Lets a test put the reader into the state getTile() leaves it in, so
+    // that onReceiveTile() can be driven without a real request.
+    (:debug)
+    function benchSetPending(key as String, callback as Method, source as String) as Void {
+        NearbyRequestSlots.acquire();
+        pendingKey = key;
+        pendingCallback = callback;
+        pendingSource = source;
+    }
+
     // Request creation can fail synchronously when the phone link changes.
     // Treat it like the asynchronous transport failure: keep a usable stale
     // tile, or report that the network is unavailable, instead of discarding
@@ -238,15 +248,16 @@ class ChristchurchBusTileReader {
         if (result == READY) {
             var tile = body as Dictionary;
             var context = tile;
-            // Cache the tile for the source it came from. If the setting has
-            // changed since the request, it is not this source's tile and must
-            // not be shown: use this source's own stale tile, or report a
-            // service problem so the next refresh requests the current one.
             var source = requestSource == null ? currentSource() : requestSource as String;
-            writeCacheFor(key as String, tile, source);
             if (source.equals(currentSource())) {
+                writeCacheFor(key as String, tile, source);
                 deliver(callback as Method, READY, context, false);
             } else {
+                // The setting changed while the request was out, so this is
+                // not the current source's tile. There is one cache record per
+                // tile key, so storing it would overwrite the current source's
+                // own record: discard it. Use the current source's stale tile,
+                // or report a service problem so the next refresh requests it.
                 var stale = readCache(key as String, true);
                 if (stale != null) {
                     deliver(callback as Method, READY, stale, true);
