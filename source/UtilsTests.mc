@@ -3,7 +3,7 @@ import Toybox.Test;
 import Toybox.Time;
 
 (:test)
-function testParseIsoDateRejectsMalformedExternalValues(logger as Logger) as Boolean {
+function testParseIsoDate(logger as Logger) as Boolean {
     Test.assertMessage(Utils.parseIsoDate("2026-11-20T12:34:56Z") != null,
         "valid UTC time");
     Test.assertMessage(Utils.parseIsoDate("2024-02-29T23:59:59+14:00") != null,
@@ -44,11 +44,7 @@ function testParseIsoDateRejectsMalformedExternalValues(logger as Logger) as Boo
     Test.assertEqualMessage(0, (first as Time.Moment).value(), "the epoch");
     Test.assertMessage(Utils.parseIsoDate("2105-12-31T23:59:59Z") != null,
         "the last accepted year");
-    return true;
-}
-
-(:test)
-function testParseIsoDateAcceptsFractionalSeconds(logger as Logger) as Boolean {
+    // Fractional seconds are accepted and ignored, with Z or an offset.
     var whole = Utils.parseIsoDate("2026-11-20T12:34:56Z");
     Test.assertMessage(whole != null, "reference time");
     var zones = ["Z", "+00:00"] as Array<String>;
@@ -65,5 +61,13 @@ function testParseIsoDateAcceptsFractionalSeconds(logger as Logger) as Boolean {
     Test.assertMessage(offset != null, "fractional second with an offset");
     Test.assertEqualMessage((whole as Time.Moment).value() - 13 * 3600,
         (offset as Time.Moment).value(), "offset applies after the fraction");
+    // The decoding of the text is also held to the parser it replaced over a
+    // few thousand generated texts. The two parser tests are one function,
+    // so that the reference class adds no member to the test build's
+    // globals: the compiler allows 253, and the glance devices were at it.
+    UtilsParseReference.calendarFields(logger);
+    UtilsParseReference.zoneSuffixes(logger);
+    UtilsParseReference.singleCharacterEdits(logger);
+    UtilsParseReference.randomTexts(logger);
     return true;
 }
