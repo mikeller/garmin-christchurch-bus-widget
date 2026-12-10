@@ -812,11 +812,8 @@ class ChristchurchBusViewManager {
             return;
         }
         var codes = [] as Array<Number>;
-        var favouriteCodes = {} as Dictionary<Number, Boolean>;
         for (var i = 0; i < favourites.size(); i++) { NearbyWorkCount.iteration();
-            var code = favourites[i]["stopId"] as Number;
-            codes.add(code);
-            favouriteCodes[code] = true;
+            codes.add(favourites[i]["stopId"] as Number);
         }
         var count = ChristchurchBusAppProperties.nearbyStopsToShow();
         heavyThisTick = true;
@@ -843,49 +840,40 @@ class ChristchurchBusViewManager {
         titleStopId = null;
         titleRows = null;
         departureCandidates = [];
+        // The split measured every stop once, so the entries are built from its
+        // results without looking the stops up in the tile again.
         var nearbyCandidates = split[0] as Array;
         for (var i = 0; i < nearbyCandidates.size(); i++) { NearbyWorkCount.iteration();
             var candidate = nearbyCandidates[i] as Array;
             var id = candidate[NearbyStopMaths.ENTRY_CODE] as Number;
-            for (var j = 0; j < stops.size(); j++) { NearbyWorkCount.iteration();
-                var row = stops[j] as Array;
-                if (row[NearbyStopMaths.STOP_CODE] == id) {
-                    var prior = keepHistory ? previousDepartureEntry(previousCandidates, id) : null;
-                    if (prior == null && keepHistory) {
-                        prior = previousDepartureEntry(departureHistory, id);
-                    }
-                    var candidateEntry = [id, NearbyStopMaths.distanceSquared(
-                        row[NearbyStopMaths.STOP_LAT_E5] as Number,
-                        row[NearbyStopMaths.STOP_LON_E5] as Number, latest[0], latest[1]),
-                        prior == null ? null : (prior as Array)[2], false,
-                        candidate[NearbyStopMaths.ENTRY_NAME],
-                        candidate[NearbyStopMaths.ENTRY_METRES],
-                        prior == null ? {} as Dictionary<String, Boolean> : (prior as Array)[6],
-                        prior == null ? false : (prior as Array)[7],
-                        moved || (prior != null && (prior as Array)[8] == true)] as Array;
-                    departureCandidates.add(candidateEntry);
-                    break;
-                }
+            var prior = keepHistory ? previousDepartureEntry(previousCandidates, id) : null;
+            if (prior == null && keepHistory) {
+                prior = previousDepartureEntry(departureHistory, id);
             }
+            var candidateEntry = [id, candidate[NearbyStopMaths.ENTRY_D2],
+                prior == null ? null : (prior as Array)[2], false,
+                candidate[NearbyStopMaths.ENTRY_NAME],
+                candidate[NearbyStopMaths.ENTRY_METRES],
+                prior == null ? {} as Dictionary<String, Boolean> : (prior as Array)[6],
+                prior == null ? false : (prior as Array)[7],
+                moved || (prior != null && (prior as Array)[8] == true)] as Array;
+            departureCandidates.add(candidateEntry);
         }
         if (keepHistory) {
             rememberDeparted(previousCandidates);
         }
         departureFavourites = [];
-        for (var i = 0; i < stops.size(); i++) { NearbyWorkCount.iteration();
-            var row = stops[i] as Array;
-            var id = row[NearbyStopMaths.STOP_CODE] as Number;
-            if (favouriteCodes.hasKey(id)) {
-                var prior = keepHistory ? previousDepartureEntry(previousFavourites, id) : null;
-                var favouriteEntry = [id, NearbyStopMaths.distanceSquared(
-                    row[NearbyStopMaths.STOP_LAT_E5] as Number,
-                    row[NearbyStopMaths.STOP_LON_E5] as Number, latest[0], latest[1]),
-                    prior == null ? null : (prior as Array)[2], true, null, null,
-                    prior == null ? {} as Dictionary<String, Boolean> : (prior as Array)[6],
-                    prior == null ? false : (prior as Array)[7],
-                    moved || (prior != null && (prior as Array)[8] == true)] as Array;
-                departureFavourites.add(favouriteEntry);
-            }
+        var favouriteDistances = split[2] as Array;
+        for (var i = 0; i < favouriteDistances.size(); i++) { NearbyWorkCount.iteration();
+            var found = favouriteDistances[i] as Array;
+            var id = found[0] as Number;
+            var prior = keepHistory ? previousDepartureEntry(previousFavourites, id) : null;
+            var favouriteEntry = [id, found[1],
+                prior == null ? null : (prior as Array)[2], true, null, null,
+                prior == null ? {} as Dictionary<String, Boolean> : (prior as Array)[6],
+                prior == null ? false : (prior as Array)[7],
+                moved || (prior != null && (prior as Array)[8] == true)] as Array;
+            departureFavourites.add(favouriteEntry);
         }
         seedCursor = 0;
         seedPending = !moved && (departureCandidates.size() + departureFavourites.size() > 0);

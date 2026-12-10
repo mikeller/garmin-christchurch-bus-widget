@@ -177,6 +177,12 @@ function testNearbyCachedTileCallbackWorkBudget56Stops(logger as Logger) as Bool
         if (entry == null) {
             continue;
         }
+        // The entry took its squared distance from the split, not from a second
+        // look at the row, and it is that of the stop's own row.
+        var row = rows[i] as Array;
+        Test.assertEqualMessage(NearbyStopMaths.distanceSquared(row[NearbyStopMaths.STOP_LAT_E5] as Number,
+            row[NearbyStopMaths.STOP_LON_E5] as Number, -4350000, 17260000),
+            (entry as Array)[1] as Object?, "squared distance of the stop's own row");
         var cached = ChristchurchBusDataCache.tryGetCachedData(1000 + i, false);
         var expected = NearbyDepartureCoverage.keys(cached);
         var seen = (entry as Array)[2] as Array?;

@@ -66,6 +66,293 @@ class NearbyStopMathsTestData {
         return 2.0d * 6371008.8d * Math.asin(Math.sqrt(a)).toDouble();
     }
 
+    // ---- The two-pass selection, kept as the reference for nearestSplit() ----
+    // nearestSplit() was two bounded selections over the tile, one without the
+    // favourites and one over every stop, and the caller then found the row of
+    // each chosen stop, and the rows of the favourites, to measure them again.
+    // This is that code, unchanged apart from names. Not shipped (:debug).
+
+    static function referenceSelect(stops as Array, latE5 as Number, lonE5 as Number,
+                                    n as Number, skipSet as Dictionary<Number, Boolean>?) as Array {
+        var result = [] as Array;
+        if (n <= 0) {
+            return result;
+        }
+
+        var best = [] as Array;
+        var bestD2 = [] as Array<Long>;
+        var bestCode = [] as Array<Number>;
+
+        for (var i = 0; i < stops.size(); i++) {
+            var stop = stops[i] as Array;
+            var code = stop[NearbyStopMaths.STOP_CODE] as Number;
+            if (skipSet != null && (skipSet as Dictionary<Number, Boolean>).hasKey(code)) {
+                continue;
+            }
+
+            var d2 = NearbyStopMaths.distanceSquared(stop[NearbyStopMaths.STOP_LAT_E5] as Number,
+                stop[NearbyStopMaths.STOP_LON_E5] as Number, latE5, lonE5);
+            var count = bestD2.size();
+            var pos = count;
+            while (pos > 0 && (d2 < bestD2[pos - 1] || (d2 == bestD2[pos - 1] && code < bestCode[pos - 1]))) {
+                pos--;
+            }
+
+            if (pos >= n) {
+                continue;
+            }
+
+            var last = n - 1;
+            if (count < n) {
+                best.add(stop);
+                bestD2.add(d2);
+                bestCode.add(code);
+                last = count;
+            }
+
+            for (var j = last; j > pos; j--) {
+                best[j] = best[j - 1];
+                bestD2[j] = bestD2[j - 1];
+                bestCode[j] = bestCode[j - 1];
+            }
+            best[pos] = stop;
+            bestD2[pos] = d2;
+            bestCode[pos] = code;
+        }
+
+        for (var i = 0; i < best.size(); i++) {
+            var stop = best[i] as Array;
+            result.add([stop[NearbyStopMaths.STOP_CODE], stop[NearbyStopMaths.STOP_NAME],
+                NearbyStopMaths.metresFromSquared(bestD2[i])] as Array);
+        }
+
+        return result;
+    }
+
+    static function referenceSplit(stops as Array, latE5 as Number, lonE5 as Number,
+                                   favouriteCodes as Array<Number>, n as Number) as Array {
+        var favouriteSet = {} as Dictionary<Number, Boolean>;
+        for (var f = 0; f < favouriteCodes.size(); f++) {
+            favouriteSet[favouriteCodes[f]] = true;
+        }
+        var nonFavourites = referenceSelect(stops, latE5, lonE5, n, favouriteSet);
+        var overall = referenceSelect(stops, latE5, lonE5, n, null);
+        var favouriteNearby = [] as Array;
+        for (var i = 0; i < overall.size(); i++) {
+            var entry = overall[i] as Array;
+            if (favouriteSet.hasKey(entry[NearbyStopMaths.ENTRY_CODE] as Number)) {
+                favouriteNearby.add(entry);
+            }
+        }
+
+        return [nonFavourites, favouriteNearby] as Array;
+    }
+
+    // What onTile() did next: the squared distance of each chosen non-favourite
+    // from the first row with its code, and [code, squared distance] of every
+    // favourite row in tile order.
+    static function referenceDistances(stops as Array, chosen as Array, favouriteCodes as Array<Number>,
+                                       latE5 as Number, lonE5 as Number) as Array {
+        var candidates = [] as Array<Long>;
+        for (var i = 0; i < chosen.size(); i++) {
+            var id = (chosen[i] as Array)[NearbyStopMaths.ENTRY_CODE] as Number;
+            for (var j = 0; j < stops.size(); j++) {
+                var row = stops[j] as Array;
+                if (row[NearbyStopMaths.STOP_CODE] == id) {
+                    candidates.add(NearbyStopMaths.distanceSquared(row[NearbyStopMaths.STOP_LAT_E5] as Number,
+                        row[NearbyStopMaths.STOP_LON_E5] as Number, latE5, lonE5));
+                    break;
+                }
+            }
+        }
+        var favouriteSet = {} as Dictionary<Number, Boolean>;
+        for (var f = 0; f < favouriteCodes.size(); f++) {
+            favouriteSet[favouriteCodes[f]] = true;
+        }
+        var favourites = [] as Array;
+        for (var i = 0; i < stops.size(); i++) {
+            var row = stops[i] as Array;
+            if (favouriteSet.hasKey(row[NearbyStopMaths.STOP_CODE] as Number)) {
+                favourites.add([row[NearbyStopMaths.STOP_CODE], NearbyStopMaths.distanceSquared(
+                    row[NearbyStopMaths.STOP_LAT_E5] as Number, row[NearbyStopMaths.STOP_LON_E5] as Number,
+                    latE5, lonE5)] as Array);
+            }
+        }
+
+        return [candidates, favourites] as Array;
+    }
+
+    private static function referenceClamp(delta as Number) as Number {
+        if (delta > NearbyStopMaths.MAX_DELTA_E5) {
+            return NearbyStopMaths.MAX_DELTA_E5;
+        }
+        if (delta < -NearbyStopMaths.MAX_DELTA_E5) {
+            return -NearbyStopMaths.MAX_DELTA_E5;
+        }
+
+        return delta;
+    }
+
+    // distanceSquared() before the clamp was written in line.
+    static function referenceDistance(latE5a as Number, lonE5a as Number, latE5b as Number, lonE5b as Number) as Long {
+        var dLat = referenceClamp(latE5a - latE5b).toLong() * NearbyStopMaths.LAT_SCALE;
+        var dLon = referenceClamp(lonE5a - lonE5b).toLong() * NearbyStopMaths.LON_SCALE;
+
+        return dLat * dLat + dLon * dLon;
+    }
+
+    static var cases as Number = 0;
+    static var differences as Number = 0;
+    static var firstDifference as String = "";
+    static var seed as Number = 1;
+
+    static function nextRandom(limit as Number) as Number {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return (seed >> 8) % limit;
+    }
+
+    static function differ(what as String, detail as String) as Void {
+        differences++;
+        if (firstDifference.length() == 0) {
+            firstDifference = what + ": " + detail;
+        }
+    }
+
+    // The first width fields of two entry lists must be equal, in order.
+    static function sameEntries(what as String, expected as Array, found as Array, width as Number) as Void {
+        if (expected.size() != found.size()) {
+            differ(what, "size " + expected.size() + " != " + found.size());
+            return;
+        }
+        for (var i = 0; i < expected.size(); i++) {
+            var a = expected[i] as Array;
+            var b = found[i] as Array;
+            for (var k = 0; k < width; k++) {
+                if (!(a[k] == b[k])) {
+                    differ(what, "entry " + i + " field " + k + ": " + a[k] + " != " + b[k]);
+                    return;
+                }
+            }
+        }
+    }
+
+    // Generated tiles: sizes from 0 to the 292 stop maximum, each laid out in
+    // a box around the fix, on a coarse grid (many equal distances), on four
+    // points (equal distances and equal positions of different codes), beyond
+    // the 20 degree clamp, and with distances far larger than the tile. Codes
+    // rise strictly in half of the tiles, as in a validated tile, and are in
+    // no order in the rest; favourites include codes that are not in the tile
+    // and codes listed twice.
+    static function compareWithReference(logger as Logger) as Void {
+        seed = 20261211;
+        cases = 0;
+        differences = 0;
+        firstDifference = "";
+        var sizes = [0, 1, 2, 3, 7, 8, 9, 11, 16, 17, 56, 100, 292] as Array<Number>;
+        var counts = [-1, 0, 1, 2, 3, 5, 8, 11, 13] as Array<Number>;
+        for (var layout = 0; layout < 5; layout++) {
+            for (var s = 0; s < sizes.size(); s++) {
+                for (var repeat = 0; repeat < 6; repeat++) {
+                    var fixLat = -4350000 + nextRandom(20001) - 10000;
+                    var fixLon = 17260000 + nextRandom(20001) - 10000;
+                    var stops = [] as Array;
+                    var code = 1000;
+                    var used = {} as Dictionary<Number, Boolean>;
+                    for (var i = 0; i < sizes[s]; i++) {
+                        if (repeat % 2 == 0) {
+                            code += 1 + nextRandom(5);
+                        } else {
+                            // Codes in no order, so that ties are broken by the
+                            // code and not by the position in the tile.
+                            code = 1000 + nextRandom(90000);
+                            while (used.hasKey(code)) {
+                                code = 1000 + nextRandom(90000);
+                            }
+                            used[code] = true;
+                        }
+                        var lat = fixLat;
+                        var lon = fixLon;
+                        if (layout == 0) {
+                            lat += nextRandom(8001) - 4000;
+                            lon += nextRandom(8001) - 4000;
+                        } else if (layout == 1) {
+                            lat += (nextRandom(3) - 1) * 500;
+                            lon += (nextRandom(3) - 1) * 500;
+                        } else if (layout == 2) {
+                            var point = nextRandom(4);
+                            lat += point * 300 - 450;
+                            lon += (point % 2) * 800 - 400;
+                        } else if (layout == 3) {
+                            lat += (nextRandom(2) * 2 - 1) * (1500000 + nextRandom(1500000));
+                            lon += (nextRandom(2) * 2 - 1) * (1500000 + nextRandom(1500000));
+                        } else {
+                            lat += nextRandom(2001) - 1000 + nextRandom(3) * 1000000;
+                            lon += nextRandom(2001) - 1000 - nextRandom(3) * 1000000;
+                        }
+                        stops.add([code, lat, lon, "S" + code] as Array);
+                    }
+                    var favourites = [] as Array<Number>;
+                    var wanted = nextRandom(18);
+                    for (var f = 0; f < wanted; f++) {
+                        var pick = nextRandom(10);
+                        if (pick < 6 && stops.size() > 0) {
+                            favourites.add((stops[nextRandom(stops.size())] as Array)[0] as Number);
+                        } else if (pick < 8 && favourites.size() > 0) {
+                            favourites.add(favourites[nextRandom(favourites.size())]);
+                        } else {
+                            favourites.add(50000 + nextRandom(100));
+                        }
+                    }
+                    var n = counts[nextRandom(counts.size())];
+                    cases++;
+                    var expected = referenceSplit(stops, fixLat, fixLon, favourites, n);
+                    var found = NearbyStopMaths.nearestSplit(stops, fixLat, fixLon, favourites, n);
+                    var tag = "layout " + layout + " stops " + sizes[s] + " n " + n + " favourites " + favourites.size();
+                    sameEntries(tag + " nonFavourites", expected[0] as Array, found[0] as Array, 3);
+                    sameEntries(tag + " favouriteNearby", expected[1] as Array, found[1] as Array, 3);
+                    sameEntries(tag + " nearest", referenceSelect(stops, fixLat, fixLon, n, null),
+                        NearbyStopMaths.nearest(stops, fixLat, fixLon, n), 3);
+                    var distances = referenceDistances(stops, expected[0] as Array, favourites, fixLat, fixLon);
+                    var candidates = distances[0] as Array<Long>;
+                    var chosen = found[0] as Array;
+                    if (candidates.size() != chosen.size()) {
+                        differ(tag, "candidate distances " + candidates.size() + " != " + chosen.size());
+                    } else {
+                        for (var c = 0; c < chosen.size(); c++) {
+                            if (candidates[c] != (chosen[c] as Array)[NearbyStopMaths.ENTRY_D2]) {
+                                differ(tag, "candidate " + c + " squared distance");
+                            }
+                        }
+                    }
+                    sameEntries(tag + " favouriteDistances", distances[1] as Array, found[2] as Array, 2);
+                }
+            }
+        }
+        // The distance itself, around the clamp and with deltas that wrap a Number.
+        var edges = [0, 1, -1, 725, 1000, 1999999, 2000000, 2000001, -1999999, -2000000, -2000001,
+            4000000, -4000000, 1000000000, -1000000000, 2147483647, -2147483647, -2147483648]
+            as Array<Number>;
+        var points = [0, 17, -4350000, 17260000, 2000000, 2000001, -2000001, 1999999, 2147483647,
+            -2147483648] as Array<Number>;
+        for (var a = 0; a < points.size(); a++) {
+            for (var b = 0; b < points.size(); b++) {
+                for (var e = 0; e < edges.size(); e++) {
+                    cases++;
+                    if (NearbyStopMaths.distanceSquared(points[a], edges[e], points[b], 5) !=
+                        referenceDistance(points[a], edges[e], points[b], 5) ||
+                        NearbyStopMaths.distanceSquared(edges[e], points[a], 5, points[b]) !=
+                        referenceDistance(edges[e], points[a], 5, points[b])) {
+                        differ("distance", points[a] + " " + edges[e] + " " + points[b]);
+                    }
+                }
+            }
+        }
+        logger.debug("nearest split: cases=" + cases + " differences=" + differences);
+        Test.assertEqualMessage("", firstDifference, "nearest split: first difference");
+        Test.assertEqualMessage(0, differences, "nearest split: differences");
+        Test.assertMessage(cases >= 390, "enough generated cases");
+    }
+
     static function checkNearest(logger as Logger, latE5 as Number, lonE5 as Number, n as Number, expected as String) as Void {
         var found = NearbyStopMaths.nearest(vectorStops(), latE5, lonE5, n);
         Test.assertEqualMessage(expected, codes(found), "nearest " + n + " of " + latE5 + "," + lonE5);
@@ -631,6 +918,11 @@ function testConfiguredNearbyCounts(logger as Logger) as Boolean {
             split[1] as Array, 0, NearbyPageOrder.READY);
         Test.assertEqualMessage(n + 1, order.size(), "configured count plus favourite");
     }
+    // The one-pass selection is also held to the two-pass selection it
+    // replaced. It runs here, not in a test function of its own, because every
+    // test function is one more member of the test build's globals, which are
+    // at the compiler's limit of 253.
+    NearbyStopMathsTestData.compareWithReference(logger);
     return true;
 }
 

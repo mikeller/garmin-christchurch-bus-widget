@@ -24,6 +24,9 @@ class NearbyStopMaths {
     static const ENTRY_CODE as Number = 0;
     static const ENTRY_NAME as Number = 1;
     static const ENTRY_METRES as Number = 2;
+    // A non-favourite entry also carries its distanceSquared(), so that the
+    // caller need not find the stop's row and measure it again.
+    static const ENTRY_D2 as Number = 3;
 
     // Indices into a page entry.
     static const PAGE_CODE as Number = 0;
@@ -60,6 +63,12 @@ class NearbyStopMaths {
     // genuine result; beyond it distances are merely understated.
     static const MAX_DELTA_E5 as Number = 2000000;
 
+    // Larger than any distanceSquared(), which stays below 6.2e18.
+    private static const NO_LIMIT as Long = 9223372036854775807l;
+
+    // A bound on a delta that rejects nothing.
+    private static const NO_BOUND as Number = 2147483647;
+
     // Rounds degrees (a Double, never a Float) to E5, half up:
     // floor(degrees * 100000 + 0.5). No Math.floor: it returns a Float, which
     // cannot hold a 8 digit integer exactly.
@@ -94,8 +103,22 @@ class NearbyStopMaths {
     // Exact scaled squared distance (see LAT_SCALE) between two E5 points.
     static function distanceSquared(latE5a as Number, lonE5a as Number, latE5b as Number, lonE5b as Number) as Long {
         NearbyWorkCount.distance();
-        var dLat = clampDelta(latE5a - latE5b).toLong() * LAT_SCALE;
-        var dLon = clampDelta(lonE5a - lonE5b).toLong() * LON_SCALE;
+        // Clamped in line, not by a call per delta: this runs for every row
+        // of a tile.
+        var deltaLat = latE5a - latE5b;
+        if (deltaLat > MAX_DELTA_E5) {
+            deltaLat = MAX_DELTA_E5;
+        } else if (deltaLat < -MAX_DELTA_E5) {
+            deltaLat = -MAX_DELTA_E5;
+        }
+        var deltaLon = lonE5a - lonE5b;
+        if (deltaLon > MAX_DELTA_E5) {
+            deltaLon = MAX_DELTA_E5;
+        } else if (deltaLon < -MAX_DELTA_E5) {
+            deltaLon = -MAX_DELTA_E5;
+        }
+        var dLat = deltaLat.toLong() * LAT_SCALE;
+        var dLon = deltaLon.toLong() * LON_SCALE;
 
         return dLat * dLat + dLon * dLon;
     }
@@ -137,38 +160,107 @@ class NearbyStopMaths {
     // stop code. Returns [stopCode, name, metres] entries. n larger than the
     // number of stops returns all of them; an empty array returns [].
     static function nearest(stops as Array, latE5 as Number, lonE5 as Number, n as Number) as Array {
-        return selectNearest(stops, latE5, lonE5, n, null);
+        return nearestSplit(stops, latE5, lonE5, [] as Array<Number>, n)[0] as Array;
     }
 
     // Favourite-and-nearby split. Returns [nonFavouriteNearby,
-    // favouriteNearby]:
+    // favouriteNearby, favouriteDistances]:
     //  - nonFavouriteNearby: up to n NON-favourite stops, nearest first, as
-    //    [stopCode, name, metres] entries;
+    //    [stopCode, name, metres, distanceSquared] entries;
     //  - favouriteNearby: each favourite that is among the n nearest stops of
     //    the tile overall (favourites included), nearest first, as
-    //    [stopCode, name, metres] entries.
+    //    [stopCode, name, metres] entries;
+    //  - favouriteDistances: every favourite in the tile, in tile order, as
+    //    [stopCode, distanceSquared].
     // favouriteCodes is the configured favourites as stop code Numbers
-    // (16 at most). Two bounded passes, no full sort.
+    // (16 at most). One pass over the tile, measuring each stop once, with a
+    // bounded insertion list for each of the first two results, no full sort.
     static function nearestSplit(stops as Array, latE5 as Number, lonE5 as Number, favouriteCodes as Array<Number>, n as Number) as Array {
         // A linear membership scan for every tile row costs 56 * 16 on Mk1.
-        // Build this bounded lookup once, retaining the original ordering and
-        // distance tie-break rules in both nearest passes.
+        // Build this bounded lookup once.
         var favouriteSet = {} as Dictionary<Number, Boolean>;
         for (var f = 0; f < favouriteCodes.size(); f++) { NearbyWorkCount.iteration();
             favouriteSet[favouriteCodes[f]] = true;
         }
-        var nonFavourites = selectNearest(stops, latE5, lonE5, n, favouriteSet);
 
-        var overall = selectNearest(stops, latE5, lonE5, n, null);
-        var favouriteNearby = [] as Array;
-        for (var i = 0; i < overall.size(); i++) { NearbyWorkCount.iteration();
-            var entry = overall[i] as Array;
-            if (favouriteSet.hasKey(entry[ENTRY_CODE] as Number)) {
-                favouriteNearby.add(entry);
+        // Parallel arrays kept sorted by (d2, code), nearest first: the nearest
+        // n stops overall, and the nearest n that are not favourites. (The
+        // code is read from the stop; it is needed only to break a tie.)
+        var all = [] as Array;
+        var allD2 = [] as Array<Long>;
+        var other = [] as Array;
+        var otherD2 = [] as Array<Long>;
+        var favouriteDistances = [] as Array;
+        // A stop further than the furthest held in a full list cannot enter
+        // it. Nothing is held for n <= 0, so nothing may enter.
+        var allLimit = n > 0 ? NO_LIMIT : -1l;
+        var otherLimit = allLimit;
+        // Once the list of non-favourites is full, a non-favourite whose
+        // latitude or longitude delta alone puts it beyond the furthest held is
+        // left out without measuring it. That also keeps it out of the overall
+        // list, which is full by then and no further out than the other.
+        var bounded = n <= 0;
+        var latBound = bounded ? -1 : NO_BOUND;
+        var lonBound = latBound;
+
+        for (var i = 0; i < stops.size(); i++) { NearbyWorkCount.iteration();
+            var stop = stops[i] as Array;
+            var code = stop[STOP_CODE] as Number;
+            var isFavourite = favouriteSet.hasKey(code);
+            if (bounded && !isFavourite) {
+                var deltaLat = (stop[STOP_LAT_E5] as Number) - latE5;
+                if ((deltaLat < 0 ? -deltaLat : deltaLat) > latBound) {
+                    continue;
+                }
+                var deltaLon = (stop[STOP_LON_E5] as Number) - lonE5;
+                if ((deltaLon < 0 ? -deltaLon : deltaLon) > lonBound) {
+                    continue;
+                }
+            }
+            var d2 = distanceSquared(stop[STOP_LAT_E5] as Number, stop[STOP_LON_E5] as Number, latE5, lonE5);
+            if (isFavourite) {
+                favouriteDistances.add([code, d2] as Array);
+            } else if (d2 <= otherLimit) {
+                insert(other, otherD2, n, stop, d2, code);
+                if (otherD2.size() == n) {
+                    otherLimit = otherD2[n - 1];
+                    // A delta past the clamp is measured as the clamp, so no
+                    // bound is set that the clamp could undercut.
+                    var root = Math.sqrt(otherLimit.toDouble());
+                    latBound = (root / 1000.0d).toNumber() + 1;
+                    lonBound = (root / 725.0d).toNumber() + 1;
+                    if (latBound >= MAX_DELTA_E5) {
+                        latBound = NO_BOUND;
+                    }
+                    if (lonBound >= MAX_DELTA_E5) {
+                        lonBound = NO_BOUND;
+                    }
+                    bounded = true;
+                }
+            }
+            if (d2 <= allLimit) {
+                insert(all, allD2, n, stop, d2, code);
+                if (allD2.size() == n) {
+                    allLimit = allD2[n - 1];
+                }
             }
         }
 
-        return [nonFavourites, favouriteNearby] as Array;
+        var nonFavourites = [] as Array;
+        for (var i = 0; i < other.size(); i++) { NearbyWorkCount.iteration();
+            var stop = other[i] as Array;
+            nonFavourites.add([stop[STOP_CODE], stop[STOP_NAME], metresFromSquared(otherD2[i]),
+                otherD2[i]] as Array);
+        }
+        var favouriteNearby = [] as Array;
+        for (var i = 0; i < all.size(); i++) { NearbyWorkCount.iteration();
+            var stop = all[i] as Array;
+            if (favouriteSet.hasKey(stop[STOP_CODE] as Number)) {
+                favouriteNearby.add([stop[STOP_CODE], stop[STOP_NAME], metresFromSquared(allD2[i])] as Array);
+            }
+        }
+
+        return [nonFavourites, favouriteNearby, favouriteDistances] as Array;
     }
 
     // Page order: the first min(n, F) favourites in configured order, then the
@@ -212,68 +304,38 @@ class NearbyStopMaths {
         return [code, null, metres, true] as Array;
     }
 
-    // Bounded insertion selection of the n nearest stops (skipping any stop
-    // whose code is in skipSet, if given). Memory: three arrays of at most
-    // n elements plus the result entries.
-    private static function selectNearest(stops as Array, latE5 as Number, lonE5 as Number,
-                                          n as Number, skipSet as Dictionary<Number, Boolean>?) as Array {
-        var result = [] as Array;
-        if (n <= 0) {
-            return result;
+    // Inserts a stop into the parallel arrays best and bestD2, which are sorted
+    // by (d2, code), nearest first, and hold at most n entries: after every
+    // entry that is nearer, or equally near with a lower code. A stop that
+    // would be the (n + 1)th is dropped, and a full list drops its furthest.
+    private static function insert(best as Array, bestD2 as Array<Long>, n as Number,
+                                   stop as Array, d2 as Long, code as Number) as Void {
+        var count = bestD2.size();
+        var pos = count;
+        while (pos > 0 && (d2 < bestD2[pos - 1] ||
+               (d2 == bestD2[pos - 1] && code < ((best[pos - 1] as Array)[STOP_CODE] as Number)))) { NearbyWorkCount.iteration();
+            pos--;
         }
 
-        // Parallel arrays kept sorted by (d2, code), nearest first.
-        var best = [] as Array;
-        var bestD2 = [] as Array<Long>;
-        var bestCode = [] as Array<Number>;
-
-        for (var i = 0; i < stops.size(); i++) { NearbyWorkCount.iteration();
-            var stop = stops[i] as Array;
-            var code = stop[STOP_CODE] as Number;
-            if (skipSet != null && (skipSet as Dictionary<Number, Boolean>).hasKey(code)) {
-                continue;
-            }
-
-            var d2 = distanceSquared(stop[STOP_LAT_E5] as Number, stop[STOP_LON_E5] as Number, latE5, lonE5);
-
-            // Find the insertion position: after every entry that is nearer,
-            // or equally near with a lower code.
-            var count = bestD2.size();
-            var pos = count;
-            while (pos > 0 && (d2 < bestD2[pos - 1] || (d2 == bestD2[pos - 1] && code < bestCode[pos - 1]))) { NearbyWorkCount.iteration();
-                pos--;
-            }
-
-            if (pos >= n) {
-                continue;
-            }
-
-            // Grow until n entries are held; once full, the last (furthest)
-            // entry is overwritten by the shift below.
-            var last = n - 1;
-            if (count < n) {
-                best.add(stop);
-                bestD2.add(d2);
-                bestCode.add(code);
-                last = count;
-            }
-
-            for (var j = last; j > pos; j--) { NearbyWorkCount.iteration();
-                best[j] = best[j - 1];
-                bestD2[j] = bestD2[j - 1];
-                bestCode[j] = bestCode[j - 1];
-            }
-            best[pos] = stop;
-            bestD2[pos] = d2;
-            bestCode[pos] = code;
+        if (pos >= n) {
+            return;
         }
 
-        for (var i = 0; i < best.size(); i++) { NearbyWorkCount.iteration();
-            var stop = best[i] as Array;
-            result.add([stop[STOP_CODE], stop[STOP_NAME], metresFromSquared(bestD2[i])] as Array);
+        // Grow until n entries are held; once full, the last (furthest)
+        // entry is overwritten by the shift below.
+        var last = n - 1;
+        if (count < n) {
+            best.add(stop);
+            bestD2.add(d2);
+            last = count;
         }
 
-        return result;
+        for (var j = last; j > pos; j--) { NearbyWorkCount.iteration();
+            best[j] = best[j - 1];
+            bestD2[j] = bestD2[j - 1];
+        }
+        best[pos] = stop;
+        bestD2[pos] = d2;
     }
 
     private static function contains(codes as Array<Number>, code as Number) as Boolean {
@@ -284,16 +346,5 @@ class NearbyStopMaths {
         }
 
         return false;
-    }
-
-    private static function clampDelta(delta as Number) as Number {
-        if (delta > MAX_DELTA_E5) {
-            return MAX_DELTA_E5;
-        }
-        if (delta < -MAX_DELTA_E5) {
-            return -MAX_DELTA_E5;
-        }
-
-        return delta;
     }
 }
