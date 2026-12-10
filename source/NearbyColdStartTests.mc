@@ -293,3 +293,31 @@ function testRebuildStartsDeparturesFromTheRefreshTimer(logger as Logger) as Boo
         ColdStartFixture.restore(saved);
     }
 }
+
+// A request is made for a page index chosen before a callback rebuilt the
+// page list into a shorter one.
+(:test, :nearby)
+function testRequestForAnIndexBeyondTheRebuiltPageListIsIgnored(logger as Logger) as Boolean {
+    var saved = ColdStartFixture.save();
+    try {
+        Properties.setValue("nearbyEnabled", false);
+        var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
+        NearbyTestSettings.manager = manager;
+        manager.benchSetup(ColdStartFixture.favourites(), new NearbyBudgetLocation());
+        manager.benchSetStarted();
+        manager.benchRequestPage(2);
+        manager.benchRequestPage(-1);
+        Test.assertEqualMessage(0, manager.benchReader().requests,
+            "an index outside the page list requests nothing");
+        manager.benchRequestPage(1);
+        Test.assertEqualMessage(1, manager.benchReader().requests,
+            "an index inside the page list still requests its stop");
+        return true;
+    } finally {
+        if (NearbyTestSettings.manager != null) {
+            (NearbyTestSettings.manager as ChristchurchBusViewManager).stop();
+            NearbyTestSettings.manager = null;
+        }
+        ColdStartFixture.restore(saved);
+    }
+}

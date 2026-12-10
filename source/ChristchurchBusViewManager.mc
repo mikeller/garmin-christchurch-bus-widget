@@ -144,6 +144,11 @@ class ChristchurchBusViewManager {
     }
 
     (:debug, :nearby)
+    function benchRequestPage(index as Number) as Void {
+        requestPage(index, Time.now().value());
+    }
+
+    (:debug, :nearby)
     function benchIsDropped(id as Number) as Boolean { return departureDropped[id] == true; }
 
     (:debug, :nearby)
@@ -1373,7 +1378,10 @@ class ChristchurchBusViewManager {
     }
 
     private function requestPage(index as Number, now as Number) as Void {
-        if (requestsThisCycle >= 8) {
+        // The indexes were chosen from the page list as it was. A callback
+        // that a request delivers at once can rebuild the list into a shorter
+        // one before the next index is used.
+        if (requestsThisCycle >= 8 || index < 0 || index >= pages.size()) {
             return;
         }
         var id = pages[index]["stopId"] as Number?;
