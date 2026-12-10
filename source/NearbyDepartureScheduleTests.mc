@@ -72,3 +72,131 @@ function testNearbyDepartureScheduling(logger as Logger) as Boolean {
     }
     return true;
 }
+
+// The order the search for the best remaining entry gave before the schedule
+// was made to look at each entry once: a repeated pass over the entries in
+// cycling order, each pass taking the best that is neither in flight nor
+// already chosen, nor for a stop already chosen. The test holds the new
+// implementation to its results.
+(:debug, :nearby)
+class NearbyDepartureScheduleReference {
+    static function choose(entries as Array, current as Number, cap as Number,
+                           inFlight as Array<Number>, currentStale as Boolean) as Array<Number> {
+        var chosen = [] as Array<Number>;
+        if (entries.size() == 0 || cap <= 0) {
+            return chosen;
+        }
+        var used = [] as Array<Number>;
+        if (currentStale && current >= 0 && current < entries.size() &&
+            eligible(entries, current, inFlight, used)) {
+            chosen.add(current);
+            used.add(current);
+        }
+        while (chosen.size() < cap) {
+            var best = -1;
+            for (var step = 0; step < entries.size(); step++) {
+                var index = (current + step) % entries.size();
+                if (!eligible(entries, index, inFlight, used)) {
+                    continue;
+                }
+                if (best < 0) {
+                    best = index;
+                    continue;
+                }
+                var entry = entries[index] as Array;
+                var previous = entries[best] as Array;
+                var age = entry[2] as Number;
+                var previousAge = previous[2] as Number;
+                if (age < previousAge ||
+                    (age == previousAge && entry[1] == true && previous[1] != true)) {
+                    best = index;
+                }
+            }
+            if (best < 0) {
+                break;
+            }
+            chosen.add(best);
+            used.add(best);
+        }
+        return chosen;
+    }
+
+    private static function eligible(entries as Array, index as Number,
+                                     inFlight as Array<Number>, used as Array<Number>) as Boolean {
+        var entry = entries[index] as Array;
+        var id = entry[0] as Number?;
+        if (id == null) {
+            return false;
+        }
+        for (var i = 0; i < inFlight.size(); i++) {
+            if (inFlight[i] == id) {
+                return false;
+            }
+        }
+        for (var i = 0; i < used.size(); i++) {
+            if (used[i] == index || (entries[used[i]] as Array)[0] == id) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static var seed as Number = 12345;
+
+    // A small deterministic generator: the cases must be the same on every run.
+    static function random(bound as Number) as Number {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return (seed >> 8) % bound;
+    }
+}
+
+(:test, :nearby)
+function testNearbyScheduleMatchesTheRepeatedBestSearchAndIsBounded(logger as Logger) as Boolean {
+    NearbyDepartureScheduleReference.seed = 20261210;
+    var compared = 0;
+    for (var c = 0; c < 400; c++) {
+        var count = 1 + NearbyDepartureScheduleReference.random(24);
+        var idRange = 1 + NearbyDepartureScheduleReference.random(count + 2);
+        var entries = [] as Array;
+        for (var i = 0; i < count; i++) {
+            // Few distinct ids and ages: duplicates and ties are the hard cases.
+            var id = NearbyDepartureScheduleReference.random(12) == 0 ? null : 1000 + NearbyDepartureScheduleReference.random(idRange);
+            var favourite = NearbyDepartureScheduleReference.random(3) == 0 ? true :
+                NearbyDepartureScheduleReference.random(5) == 0 ? null : false;
+            entries.add([id, favourite, NearbyDepartureScheduleReference.random(4) * 5]);
+        }
+        var inFlight = [] as Array<Number>;
+        var flying = NearbyDepartureScheduleReference.random(4);
+        for (var f = 0; f < flying; f++) {
+            inFlight.add(1000 + NearbyDepartureScheduleReference.random(idRange));
+        }
+        var current = NearbyDepartureScheduleReference.random(count + 3);
+        var cap = NearbyDepartureScheduleReference.random(10);
+        var stale = NearbyDepartureScheduleReference.random(2) == 0;
+        var expected = NearbyDepartureScheduleReference.choose(entries, current, cap, inFlight, stale);
+        var actual = NearbyDepartureSchedule.choose(entries, current, cap, inFlight, stale);
+        Test.assertEqualMessage(expected.size(), actual.size(), "same number chosen, case " + c);
+        for (var i = 0; i < expected.size(); i++) {
+            Test.assertEqualMessage(expected[i], actual[i], "same page " + i + " chosen, case " + c);
+        }
+        compared += expected.size();
+    }
+    Test.assertMessage(compared > 400, "the cases chose pages");
+
+    // Pages are requested from the refresh tick, which a watch ends when it
+    // runs too long. The work to choose them grows with the page count and the
+    // cap, not with their product times the number chosen.
+    var pages = [] as Array;
+    for (var i = 0; i < 16; i++) {
+        pages.add([1000 + i, true, 0]);
+    }
+    for (var i = 0; i < 5; i++) {
+        pages.add([2000 + i, false, 0]);
+    }
+    NearbyWorkBudget.begin();
+    var chosen = NearbyDepartureSchedule.choose(pages, 5, 8, [] as Array<Number>, true);
+    Test.assertEqualMessage(8, chosen.size(), "eight pages chosen");
+    Test.assertMessage(NearbyWorkBudget.iterations <= 2 * pages.size(),
+        "one look at each page to find its best, and one to place it");
+    return true;
+}
