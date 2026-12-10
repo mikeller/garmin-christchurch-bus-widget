@@ -78,6 +78,15 @@ class ChristchurchBusViewManager {
     // rebuild inside it must not arm another tick (see requestRefreshSoon()).
     (:nearby) private var ticking as Boolean = false;
     (:nearby) private static const REFRESH_SOON_MS = 100;
+    // A callback may run only so many operations before the system ends the
+    // widget (a "Watchdog Tripped Error"; the SDK's device definition gives the
+    // Descent Mk1 a watchdog count of 120000).
+    // True once the running tick has applied a tile, moved the distances to a
+    // new fix, or read and parsed a stored departure record. Each can use a
+    // large part of that allowance.
+    (:nearby) private var heavyThisTick as Boolean = false;
+    // True after such a tick: the next one only requests departures.
+    (:nearby) private var requestsOwed as Boolean = false;
     (:debug, :nearby) private var commitFault as Boolean = false;
     (:nearby) private var titleStopId as Number?;
     (:nearby) private var titleRows as Array?;
@@ -112,6 +121,26 @@ class ChristchurchBusViewManager {
 
     (:debug, :nearby)
     function benchSeedCursor() as Number { return seedCursor; }
+
+    (:debug, :nearby)
+    function benchDepartureEntryCount() as Number {
+        return departureCandidates.size() + departureFavourites.size();
+    }
+
+    // Seed the coverage again from the start, as a new tile session does.
+    (:debug, :nearby)
+    function benchResetSeed() as Void {
+        seedCursor = 0;
+        seedPending = true;
+        for (var i = 0; i < departureCandidates.size(); i++) {
+            var candidate = departureCandidates[i] as Array;
+            candidate[8] = false;
+        }
+        for (var i = 0; i < departureFavourites.size(); i++) {
+            var favourite = departureFavourites[i] as Array;
+            favourite[8] = false;
+        }
+    }
 
     (:debug, :nearby)
     function benchCurrentTitle() as String { return currentPageTitle; }
@@ -268,6 +297,7 @@ class ChristchurchBusViewManager {
         retryTimer.stop();
         refreshTimer.stop();
         clearRefreshSoon();
+        requestsOwed = false;
         if (nearbyLocation != null) {
             (nearbyLocation as NearbyLocation).stop();
             nearbyLocation = null;
@@ -283,6 +313,7 @@ class ChristchurchBusViewManager {
             retryTimer.stop();
             delayedRefreshRequested = false;
             clearRefreshSoon();
+            requestsOwed = false;
             retryIndex = -1;
         }
         if (view == currentView) {
@@ -603,6 +634,7 @@ class ChristchurchBusViewManager {
     // Update existing distances from the same validated tile. Selection is
     // unchanged until the movement/time policy requests a full nearest split.
     private function refreshDistances(rows as Array, lat as Number, lon as Number) as Void {
+        heavyThisTick = true;
         dataPending = false;
         for (var i = 0; i < pages.size(); i++) { NearbyWorkCount.iteration();
             var page = pages[i];
@@ -787,6 +819,7 @@ class ChristchurchBusViewManager {
             favouriteCodes[code] = true;
         }
         var count = ChristchurchBusAppProperties.nearbyStopsToShow();
+        heavyThisTick = true;
         var split = NearbyStopMaths.nearestSplit(stops, latest[0], latest[1], codes, count + 3);
         var previousCandidates = departureCandidates;
         var previousFavourites = departureFavourites;
@@ -924,6 +957,7 @@ class ChristchurchBusViewManager {
             var id = entry[0] as Number;
             NearbyWorkCount.read();
             var cached = ChristchurchBusDataCache.tryGetCachedData(id, false);
+            heavyThisTick = heavyThisTick || cached != null;
             NearbyDepartureCoverage.observe(entry, cached);
             if (cached != null && entry[3] == false && recheckAt[id] == null) {
                 recheckAt[id] = Time.now().value();
@@ -1544,6 +1578,7 @@ class ChristchurchBusViewManager {
             return;
         }
         ticking = true;
+        heavyThisTick = false;
         if (pages.size() > 0) {
             var id = pages[currentStopIndex]["stopId"] as Number?;
             if (id != null && reader.isRunning(id as Number)) {
@@ -1558,10 +1593,36 @@ class ChristchurchBusViewManager {
                 }
             }
         }
-        refreshNearby(false);
-        seedDepartureOnTick();
-        refreshBusStopCache(currentStopIndex);
+        runTickWork();
         ticking = false;
+    }
+
+    // Applying a tile, moving the distances to a new fix, parsing a stored
+    // record for the coverage seed and scheduling the departure requests (a
+    // stored record read, validated and date parsed for each page) each use a
+    // large part of what one callback may run, and together they used all of it
+    // with twenty pages. Run at most one of the first three in a tick, and not
+    // with the requests: after one of them the requests start from a tick of
+    // their own a moment later, which seeds nothing.
+    (:nearby)
+    private function runTickWork() as Void {
+        if (requestsOwed) {
+            requestsOwed = false;
+            refreshBusStopCache(currentStopIndex);
+            return;
+        }
+        refreshNearby(false);
+        if (!heavyThisTick) {
+            seedDepartureOnTick();
+        }
+        if (heavyThisTick && pages.size() > 0) {
+            requestsOwed = true;
+            // Not ticking: this arms the timer, as a page rebuild does.
+            ticking = false;
+            requestRefreshSoon();
+            return;
+        }
+        refreshBusStopCache(currentStopIndex);
     }
 
     (:nearby)

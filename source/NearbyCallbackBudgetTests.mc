@@ -11,14 +11,18 @@ import Toybox.Test;
 class NearbyBudgetLocation extends NearbyLocation {
     private var lat as Number = -4350000;
     private var lon as Number = 17260000;
+    // One fix, as a watch holds one between two positions. A fix time that
+    // followed the clock would look like a new fix to every refresh tick.
+    private var fixTime as Number = Time.now().value();
     function getState() as Number { return NearbyLocation.FIX; }
     function getCoordinates() as Array<Number>? { return [lat, lon]; }
-    function getFixTime() as Number { return Time.now().value(); }
+    function getFixTime() as Number { return fixTime; }
     function isStale() as Boolean { return false; }
     function refresh() as Void {}
     function moveTo(latE5 as Number, lonE5 as Number) as Void {
         lat = latE5;
         lon = lonE5;
+        fixTime = Time.now().value();
     }
 }
 
@@ -123,17 +127,82 @@ function testNearbyCachedTileCallbackWorkBudget56Stops(logger as Logger) as Bool
         "at most one title lookup per displayed stop");
     Test.assertMessage(NearbyWorkBudget.displayDistances <= NearbyWorkBudget.displayBuilds,
         "at most one distance format per displayed stop");
-    // Outside the measured refresh, one existing one-shot timer callback may
-    // seed at most one of the old cached responses (32 bounded visits).
+    // Outside the measured refresh, a refresh tick may do one heavy thing: parse
+    // one stored response for the coverage seed (32 bounded visits), or start
+    // the departure requests, a stored record read, validated and date parsed
+    // for each page. A tick that did the first leaves the second to the next
+    // tick, since both in one callback used all that a callback may run (see
+    // ChristchurchBusViewManager.runTickWork()).
     Test.assertEqualMessage(0, manager.benchSeedCursor(), "no synchronous seed");
+    var reader = manager.benchReader();
+    var requests = reader.requests;
     manager.onDelayedRefresh();
     Test.assertEqualMessage(1, manager.benchSeedCursor(), "first timer seeds one stop");
     Test.assertMessage(NearbyWorkBudget.visits <= 32, "one 32-visit seed per tick");
+    Test.assertEqualMessage(requests, reader.requests,
+        "the tick that parsed a stored response requests nothing");
     var firstVisits = NearbyWorkBudget.visits;
     manager.onDelayedRefresh();
-    Test.assertEqualMessage(2, manager.benchSeedCursor(), "second timer seeds one stop");
+    Test.assertEqualMessage(1, manager.benchSeedCursor(), "the next tick seeds nothing");
+    Test.assertEqualMessage(firstVisits, NearbyWorkBudget.visits,
+        "the requesting tick parses no visit");
+    Test.assertMessage(reader.requests > requests, "the next tick requests the departures");
+    Test.assertMessage(reader.requests - requests <= 8, "at most eight requests in a cycle");
+    manager.onDelayedRefresh();
+    Test.assertEqualMessage(2, manager.benchSeedCursor(), "the tick after that seeds the next stop");
     Test.assertMessage(NearbyWorkBudget.visits - firstVisits <= 32,
-        "second tick cannot parse multiple cached responses");
+        "a tick cannot parse multiple cached responses");
+
+    // Run the seeding to its end. No tick does both heavy things, and the keys
+    // that sliced seeding observed are those that parsing each stored response
+    // on its own gives.
+    var guard = 0;
+    while (manager.benchSeedCursor() < manager.benchDepartureEntryCount() && guard < 100) {
+        guard++;
+        var visits = NearbyWorkBudget.visits;
+        var asked = reader.requests;
+        manager.benchStartNewRequestCycle();
+        manager.onDelayedRefresh();
+        Test.assertMessage(NearbyWorkBudget.visits == visits || reader.requests == asked,
+            "a tick that parses a response does not also request departures");
+        Test.assertMessage(NearbyWorkBudget.visits - visits <= 32, "one response per tick");
+    }
+    Test.assertMessage(guard < 100, "the seeding finishes");
+    var checked = 0;
+    for (var i = 0; i < 24; i++) {
+        var entry = manager.benchCandidateState(1000 + i);
+        if (entry == null) {
+            entry = manager.benchFavouriteState(1000 + i);
+        }
+        if (entry == null) {
+            continue;
+        }
+        var cached = ChristchurchBusDataCache.tryGetCachedData(1000 + i, false);
+        var expected = NearbyDepartureCoverage.keys(cached);
+        var seen = (entry as Array)[2] as Array?;
+        Test.assertEqualMessage(expected == null, seen == null, "keys exist as parsed alone");
+        if (expected != null) {
+            Test.assertEqualMessage((expected as Array).size(), (seen as Array).size(),
+                "same number of keys as parsed alone");
+            for (var k = 0; k < (expected as Array).size(); k++) {
+                Test.assertEqualMessage((expected as Array)[k], (seen as Array)[k],
+                    "same key as parsed alone");
+            }
+        }
+        checked++;
+    }
+    Test.assertMessage(checked >= 8, "the seeded stops were compared");
+
+    // Hiding the view drops the requests a tick owed, so showing it again
+    // starts with a full tick and not a request-only one.
+    manager.benchResetSeed();
+    manager.onDelayedRefresh();
+    var cursor = manager.benchSeedCursor();
+    manager.benchHideCurrentView();
+    manager.viewShown(manager.benchView());
+    manager.onDelayedRefresh();
+    Test.assertEqualMessage(cursor + 1, manager.benchSeedCursor(),
+        "the tick after the widget is shown again is not request-only");
     manager.stop();
     return true;
 }

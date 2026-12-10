@@ -222,6 +222,9 @@ class ColdStartFixture {
     }
 
     static function rebuildRequestsFromTheTimerBody(logger as Logger) as Boolean {
+        // Stored records for the stops, as on a watch that has shown them, so
+        // that the first tick has one to parse.
+        ColdStartFixture.stageDepartures();
         Properties.setValue("nearbyEnabled", false);
         var manager = new ChristchurchBusViewManager([] as Array<Dictionary>);
         NearbyTestSettings.manager = manager;
@@ -240,6 +243,11 @@ class ColdStartFixture {
         Test.assertMessage(manager.benchSelectedStop() != null, "the rebuilt page is shown");
         Test.assertEqualMessage(0, manager.benchReader().requests,
             "the rebuild does not request departures itself");
+        // The first tick parses one stored record for the coverage seed, and
+        // leaves the requests to the next one (see runTickWork()).
+        manager.onDelayedRefresh();
+        Test.assertEqualMessage(0, manager.benchReader().requests,
+            "a tick that parsed a stored record does not request departures");
         manager.onDelayedRefresh();
         Test.assertMessage(manager.benchReader().requests > 0,
             "the refresh timer requests the departures");

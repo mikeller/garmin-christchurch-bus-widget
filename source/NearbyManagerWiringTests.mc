@@ -241,6 +241,10 @@ function lapsingCoverageBody(logger as Logger) as Boolean {
     candidate[6] = {city[0] => now + 1000} as Dictionary;
     favourite[8] = true;
     candidate[8] = true;
+    // Every stop is seeded, so that no tick parses a stored record and leaves
+    // the next one to the departure requests only (see runTickWork()).
+    var other = manager.benchCandidateState(1002) as Array;
+    other[8] = true;
     manager.onDelayedRefresh();
     Test.assertMessage(manager.benchIsDropped(1001),
         "the closer favourite covers the stop while its City departure is ahead");
