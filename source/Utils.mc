@@ -5,6 +5,10 @@ import Toybox.Time.Gregorian;
 
 (:glance)
 class Utils {
+    // The years Gregorian.moment() accepts, with a year to spare at the end.
+    private static const MIN_YEAR as Number = 1970;
+    private static const MAX_YEAR as Number = 2105;
+
     // converts rfc3339 formatted timestamp to Time::Moment (null on error)
     // from https://forums.garmin.com/developer/connect-iq/f/discussion/2124/parsing-a-date-string-to-moment
     static function parseIsoDate(date as String?) as Moment? {
@@ -126,7 +130,12 @@ class Utils {
     private static function validDateTime(year as Number, month as Number, day as Number,
                                           hour as Number, minute as Number,
                                           second as Number) as Boolean {
-        if (year < 1 || month < 1 || month > 12 || day < 1 ||
+        // Gregorian.moment() ends the app with an uncatchable "Invalid Value"
+        // error outside the years of a 32 bit Moment (the Connect IQ simulator
+        // for the Descent Mk1 does for 1969 and for 2107). A catch cannot
+        // contain that, so the range is checked here. A departure is never
+        // that far from now.
+        if (year < MIN_YEAR || year > MAX_YEAR || month < 1 || month > 12 || day < 1 ||
             hour > 23 || minute > 59 || second > 59) {
             return false;
         }

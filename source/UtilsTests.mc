@@ -26,12 +26,24 @@ function testParseIsoDateRejectsMalformedExternalValues(logger as Logger) as Boo
         "2026-11-20T12:34:56.Z",
         "2026-11-20T12:34:56.+13:00",
         "2026-11-20T12:34:56.0x0Z",
-        "2026-11-20T12:34:56-00:00"
+        "2026-11-20T12:34:56-00:00",
+        // Gregorian.moment() ends the app for these years in the simulator,
+        // and a catch cannot stop it, so they must be rejected first.
+        "1969-12-31T23:59:59Z",
+        "0001-01-01T00:00:00Z",
+        "0000-01-01T00:00:00Z",
+        "2107-01-01T00:00:00Z",
+        "9999-12-31T23:59:59Z"
     ] as Array<String>;
     for (var i = 0; i < malformed.size(); i++) {
         Test.assertMessage(Utils.parseIsoDate(malformed[i]) == null,
             "reject malformed time " + i);
     }
+    var first = Utils.parseIsoDate("1970-01-01T00:00:00Z");
+    Test.assertMessage(first != null, "the first accepted instant");
+    Test.assertEqualMessage(0, (first as Time.Moment).value(), "the epoch");
+    Test.assertMessage(Utils.parseIsoDate("2105-12-31T23:59:59Z") != null,
+        "the last accepted year");
     return true;
 }
 
