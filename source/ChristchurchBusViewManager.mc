@@ -71,6 +71,13 @@ class ChristchurchBusViewManager {
     // True once the pending Select has been written because the view hid
     // before the coalesced navigation ran. Reset by the next Select.
     (:nearby) private var pendingSelectionSaved as Boolean = false;
+    // True while the refresh timer is armed to start the departure requests
+    // soon after a page rebuild (see requestRefreshSoon()).
+    (:nearby) private var refreshSoon as Boolean = false;
+    // True while a refresh tick runs. It requests the departures itself, so a
+    // rebuild inside it must not arm another tick (see requestRefreshSoon()).
+    (:nearby) private var ticking as Boolean = false;
+    (:nearby) private static const REFRESH_SOON_MS = 100;
     (:debug, :nearby) private var commitFault as Boolean = false;
     (:nearby) private var titleStopId as Number?;
     (:nearby) private var titleRows as Array?;
@@ -115,6 +122,25 @@ class ChristchurchBusViewManager {
     (:debug, :nearby)
     function benchSelectedStop() as Number? {
         return pages.size() == 0 ? null : pages[currentStopIndex]["stopId"] as Number?;
+    }
+
+    (:debug, :nearby)
+    function benchPageIds() as Array<Number?> {
+        var ids = [] as Array<Number?>;
+        for (var i = 0; i < pages.size(); i++) {
+            ids.add(pages[i]["stopId"] as Number?);
+        }
+        return ids;
+    }
+
+    (:debug, :nearby)
+    function benchPageMetres(id as Number) as Number? {
+        for (var i = 0; i < pages.size(); i++) {
+            if (pages[i]["stopId"] == id) {
+                return pages[i]["metres"] as Number?;
+            }
+        }
+        return null;
     }
 
     (:debug, :nearby)
@@ -236,6 +262,7 @@ class ChristchurchBusViewManager {
         visible = false;
         retryTimer.stop();
         refreshTimer.stop();
+        clearRefreshSoon();
         if (nearbyLocation != null) {
             (nearbyLocation as NearbyLocation).stop();
             nearbyLocation = null;
@@ -250,6 +277,7 @@ class ChristchurchBusViewManager {
             refreshTimer.stop();
             retryTimer.stop();
             delayedRefreshRequested = false;
+            clearRefreshSoon();
             retryIndex = -1;
         }
         if (view == currentView) {
@@ -527,7 +555,7 @@ class ChristchurchBusViewManager {
         if (tileReader.isPending()) {
             dataPending = true;
             if (pages.size() > 0) {
-                displayBusesForCurrentStop();
+                showThenRefreshSoon();
             }
             requestDelayedRefresh();
             return;
@@ -553,7 +581,7 @@ class ChristchurchBusViewManager {
         }
         dataPending = fixAt != 0;
         if (pages.size() > 0 && dataPending) {
-            displayBusesForCurrentStop();
+            showThenRefreshSoon();
         }
         if (!force && Time.now().value() < tileRetryAt) {
             return;
@@ -610,7 +638,7 @@ class ChristchurchBusViewManager {
         fixAt = (nearbyLocation as NearbyLocation).getFixTime();
         dataFixStale = (nearbyLocation as NearbyLocation).isStale();
         if (pages.size() > 0) {
-            displayBusesForCurrentStop();
+            showThenRefreshSoon();
         }
     }
 
@@ -644,6 +672,14 @@ class ChristchurchBusViewManager {
                 slotState == NearbyPageOrder.EMPTY) {
                 slotState = NearbyPageOrder.WAITING_TILE;
                 rebuildPages();
+            }
+            if (!started) {
+                // initialize() reaches this through NearbyLocation.start()
+                // when a stored fix is applied. Leave the tile to the first
+                // timer tick: a cached tile would otherwise be applied, and
+                // its departures read, at the bottom of that call chain.
+                requestRefreshSoon();
+                return;
             }
             refreshNearby(fixAt == 0);
             if (started) {
@@ -709,7 +745,7 @@ class ChristchurchBusViewManager {
             (latestTile as Array)[1] != (pendingTile as Array)[1]) {
             dataPending = true;
             if (pages.size() > 0) {
-                displayBusesForCurrentStop();
+                showThenRefreshSoon();
             }
             requestDelayedRefresh();
             return;
@@ -857,9 +893,10 @@ class ChristchurchBusViewManager {
         }
         ChristchurchBusDataCache.setNearbyStops(saved, fixAt);
         rebuildPages();
-        if (seedPending) {
+        if (seedPending && !refreshSoon) {
             // Reuse the manager's refresh timer, rather than adding a fourth
-            // active timer on devices that only allow three.
+            // active timer on devices that only allow three. A timer already
+            // armed by the rebuild runs sooner and then continues the seeding.
             refreshTimer.stop();
             delayedRefreshRequested = false;
             requestDelayedRefresh();
@@ -1051,7 +1088,7 @@ class ChristchurchBusViewManager {
             currentStopIndex);
         logPageDecision();
         if (pages.size() > 0) {
-            displayBusesForCurrentStop();
+            showThenRefreshSoon();
         } else if (slotState == NearbyPageOrder.WAITING_TILE) {
             currentView = new NearbyStatusView(
                 WatchUi.loadResource(Rez.Strings.LoadingNearbyStops) as String, null);
@@ -1074,15 +1111,24 @@ class ChristchurchBusViewManager {
                                    after as Dictionary?, afterIndex as Number) as Void {}
 
     function displayBusesForCurrentStop() as Void {
+        if (showCurrentStop()) {
+            refreshBusStopCache(currentStopIndex);
+        }
+    }
+
+    // Shows the current page and any cached departures for it. Returns true
+    // when a departure page is shown, whose departures should then be
+    // refreshed; a status page and an empty page list need no request.
+    private function showCurrentStop() as Boolean {
         traceDisplayBuild();
         if (pages.size() == 0) {
-            return;
+            return false;
         }
         displayRevision++;
         var stop = pages[currentStopIndex];
         if (isSlot(stop)) {
             showSlot();
-            return;
+            return false;
         }
         var id = stop["stopId"] as Number;
         var name = stop["displayName"] as String?;
@@ -1125,7 +1171,7 @@ class ChristchurchBusViewManager {
                 cached["MonitoredStopVisit"] as Array?, Time.now()))) {
             onBusDataReady(cached, id, false, fresh == null);
         }
-        refreshBusStopCache(currentStopIndex);
+        return true;
     }
 
     (:nearby)
@@ -1424,6 +1470,42 @@ class ChristchurchBusViewManager {
         }
     }
 
+    // Show the current page now and start its departure requests from the
+    // refresh timer. This is for the callers that run from a location, tile or
+    // response callback, see requestRefreshSoon().
+    (:nearby)
+    private function showThenRefreshSoon() as Void {
+        if (showCurrentStop()) {
+            requestRefreshSoon();
+        }
+    }
+
+    // A page rebuild can run at the bottom of a long synchronous chain, for
+    // example at startup (initialize, start, notify, onNearbyLocation,
+    // refreshNearby, getTile, deliver, onTile). Requesting departures from
+    // there added the request, cache read, validation and date parse calls to
+    // that chain, which overflowed the stack on the Descent Mk1 (and in its
+    // simulator) when the stop already had a stored departure record. Arm the
+    // refresh timer instead, so that the requests start from a shallow timer
+    // callback, as the periodic refresh does. A tick that is already running
+    // requests the departures itself.
+    (:nearby)
+    private function requestRefreshSoon() as Void {
+        if (ticking) {
+            return;
+        }
+        refreshTimer.stop();
+        refreshSoon = true;
+        delayedRefreshRequested = true;
+        refreshTimer.start(method(:onDelayedRefresh), REFRESH_SOON_MS, false);
+    }
+
+    (:nearby)
+    private function clearRefreshSoon() as Void {
+        refreshSoon = false;
+        ticking = false;
+    }
+
     private function requestDelayedRefresh() as Void {
         if (!delayedRefreshRequested) {
             delayedRefreshRequested = true;
@@ -1440,6 +1522,7 @@ class ChristchurchBusViewManager {
             return;
         }
         delayedRefreshRequested = false;
+        clearRefreshSoon();
         traceLifecycle("refresh");
         if (navigationPending) {
             navigationPending = false;
@@ -1452,6 +1535,7 @@ class ChristchurchBusViewManager {
             requestDelayedRefresh();
             return;
         }
+        ticking = true;
         if (pages.size() > 0) {
             var id = pages[currentStopIndex]["stopId"] as Number?;
             if (id != null && reader.isRunning(id as Number)) {
@@ -1469,6 +1553,7 @@ class ChristchurchBusViewManager {
         refreshNearby(false);
         seedDepartureOnTick();
         refreshBusStopCache(currentStopIndex);
+        ticking = false;
     }
 
     (:nearby)

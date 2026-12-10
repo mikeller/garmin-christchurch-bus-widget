@@ -26,6 +26,7 @@ class NearbyBudgetLocation extends NearbyLocation {
 class BenchDataReader extends ChristchurchBusDataReader {
     var lastRecheck as Number?;
     var recheckCount as Number = 0;
+    var requests as Number = 0;
     private var running as Dictionary<Number, Boolean> = {} as Dictionary<Number, Boolean>;
 
     function getBusData(stopId as Number, handle as Number,
@@ -34,6 +35,7 @@ class BenchDataReader extends ChristchurchBusDataReader {
                         dataIsStale as Boolean) as Void) as Boolean {
         // Exercise the real cache read in the request scheduler, but never
         // start a network request or deliver an asynchronous callback.
+        requests++;
         NearbyWorkCount.read();
         ChristchurchBusDataCache.tryGetCachedData(stopId, false);
         return true;
