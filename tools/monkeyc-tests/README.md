@@ -161,3 +161,27 @@ result; do not assume unit tests run on the watch. Report the SDK version,
 all four device summaries, whether tests work without Metro credentials, and
 the distinct physical smoke-check outcome. Human simulator runs of this script,
 startup/reuse/timeout checks and the physical sideload remain pending.
+
+## Beta package
+
+`SubscriptionKey` is intentionally absent from tracked resources. A direct
+beta build must stage the ignored `secrets.xml`, otherwise
+`Rez.Strings.SubscriptionKey` is undefined for every target. Package it with
+a temporary staged copy instead of adding a key to the checkout:
+
+```sh
+bash tools/package-beta.sh \
+  --key "$HOME/Documents/garmin_developer.key" \
+  --secret "$HOME/path/to/secrets.xml" \
+  --output "$HOME/ciq-beta/christchurch-bus-widget-beta.iq"
+```
+
+The secret file has the same `<strings><string id="SubscriptionKey">…` shape
+as `resources/strings/secrets.xml.template`, but the key must be filled in:
+the script refuses an empty, blank or padded `SubscriptionKey`, because the
+service answers every request from such a build with HTTP 401 (the widget then
+shows "Access denied!"). The script accepts `--sdk` or
+`CONNECT_IQ_SDK` when the established SDK path is not suitable. It copies only
+tracked working-tree files plus the supplied secret into a private temporary
+directory, changes the manifest there, and requires output outside the
+checkout. Neither the key nor the secret is logged or retained by the script.
