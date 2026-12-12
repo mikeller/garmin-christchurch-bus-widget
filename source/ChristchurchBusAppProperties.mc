@@ -6,20 +6,31 @@ import Toybox.Application.Properties;
 (:glance)
 class ChristchurchBusAppProperties {
     private static var stops as Array<Dictionary>?;
+    private static var canWriteStops as Boolean = true;
 
     static function loadStops() as Array<Dictionary> {
         if (stops == null) {
-            stops = Properties.getValue("stops") as Array<Dictionary>?;
+            var stored = Properties.getValue("stops");
+            stops = StoredBusData.normaliseStops(stored);
+            // No later duplicate/name write may persist a filtered array.
+            canWriteStops = stored instanceof Array &&
+                (stored as Array).size() == (stops as Array).size();
         }
 
         return stops != null ? stops : [];
     }
 
     static function saveStops(localStops as Array<Dictionary>, needsUpdate as Boolean) as Void {
-        if (needsUpdate) {
+        if (needsUpdate && canWriteStops && localStops.size() > 0) {
             stops = localStops;
             Properties.setValue("stops", stops as Array<PropertyValueType>);
         }
+    }
+
+    (:debug)
+    static function resetStopsForTest() as Void {
+        stops = null;
+        canWriteStops = true;
     }
 
     static function getStopsProperty() as Array<Dictionary>? {
@@ -65,7 +76,8 @@ class ChristchurchBusAppProperties {
             var currentStopName = stop["displayName"] as String;
 
             if (currentStopId == stopId && "".equals(currentStopName)) {
-                stop["displayName"] = stopName;
+                stop["displayName"] = stopName.length() > 32 ?
+                    stopName.substring(0, 32) : stopName;
                 localStops[i] = stop;
                 needsUpdate = true;
             }
@@ -87,5 +99,32 @@ class ChristchurchBusAppProperties {
         }
 
         return customUrl;
+    }
+
+    (:nearby)
+    static function getCustomTilesUrl() as String? {
+        var url = Properties.getValue("customTilesUrl") as String?;
+        return url == null || "".equals(url) ? null : url;
+    }
+
+    (:nearby)
+    static function nearbyEnabled() as Boolean {
+        // This accessor is also used by the glance. NearbyAvailability is
+        // widget-only, so read the same setting without crossing that scope.
+        return Properties.getValue("nearbyEnabled") as Boolean;
+    }
+
+    (:noNearby)
+    static function nearbyEnabled() as Boolean {
+        return false;
+    }
+
+    static function favouritesBeforeNearby() as Number {
+        return NearbyAvailability.favouritesBeforeNearby();
+    }
+
+    (:nearby)
+    static function nearbyStopsToShow() as Number {
+        return NearbyAvailability.stopsToShow();
     }
 }
