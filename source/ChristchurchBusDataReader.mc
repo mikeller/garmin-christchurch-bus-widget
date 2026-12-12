@@ -1,6 +1,9 @@
 import Toybox.Lang;
 import Toybox.Application;
+import Toybox.Application.Storage;
 import Toybox.Communications;
+import Toybox.System;
+import Toybox.Time;
 
 class ChristchurchBusDataReader {
     private const DATA_PATH as String = "rti/siri/v1/sm";
@@ -8,6 +11,10 @@ class ChristchurchBusDataReader {
     private var baseUrl as String = "https://apis.metroinfo.co.nz/";
 
     private var connectionProblem as Boolean = false;
+
+    // One wait for every stop, see DepartureFailure.Backoff. It lives as long
+    // as this reader, so closing and reopening the widget starts without one.
+    private var backoff as DepartureFailure.Backoff = new DepartureFailure.Backoff();
 
     private var concurrentRequestCount as Number = 0;
     private var requestIsRunning as Dictionary<Number, Boolean> = {} as Dictionary<Number, Boolean>;
@@ -35,6 +42,35 @@ class ChristchurchBusDataReader {
             return false;
         } else {
             concurrentRequestCount++;
+        }
+
+        // The service has been rejecting requests: do not send another yet.
+        // Do what the rest of this function does, in the same order, so that
+        // the page, the stale and offline marks and the refresh that a
+        // completion arms are as for a request that had been sent and failed.
+        // No slot is taken and nothing is sent. The stored record is read
+        // once, since an expired one is the answer here and reading it twice
+        // used a large part of what a refresh tick may run when several pages
+        // have one. This is not a function of its own, to keep the stack as
+        // shallow as the cache read below. Like completeUnsentRequest(), the
+        // terminal callback runs while the request is still marked running.
+        if (!backoff.allow(System.getTimer())) {
+            var record = readWithExpiry(stopId);
+            var kept = record == null ? null : record[0];
+            if (!bypassCache && record != null && !(record[1] as Boolean)) {
+                invokeCallback(kept, handle, true, false, callback);
+            } else if (requestIsRunning[handle] != true) {
+                Utils.log("Request deferred by back-off for handle: " + handle);
+                requestIsRunning[handle] = true;
+                if (kept != null || connectionProblem) {
+                    invokeCallback(kept, handle, true, true, callback);
+                } else {
+                    invokeCallback(DepartureFailure.errorData(backoff.code()), handle, true, false, callback);
+                }
+                requestIsRunning[handle] = false;
+            }
+            concurrentRequestCount--;
+            return true;
         }
 
         var cache = bypassCache ? null : ChristchurchBusDataCache.tryGetCachedData(stopId, false);
@@ -126,6 +162,35 @@ class ChristchurchBusDataReader {
         concurrentRequestCount--;
     }
 
+    // The stored record of a stop, expired or not, and whether it has expired:
+    // what tryGetCachedData() answers for both of its arguments, from one read,
+    // validation and date parse instead of two. It is here and not there so
+    // that the glance does not carry it.
+    private function readWithExpiry(stopId as Number) as [Dictionary<String, String or Array>, Boolean]? {
+        var stored = Storage.getValue(stopId);
+        if (stored == null) {
+            return null;
+        }
+        if (!StoredBusData.validDeparture(stored)) {
+            Storage.deleteValue(stopId);
+            return null;
+        }
+        var data = stored as Dictionary<String, String or Array>;
+        var expires = null;
+        try {
+            expires = Utils.parseIsoDate(data["ValidUntil"] as String?);
+        } catch (e) {
+            Storage.deleteValue(stopId);
+            return null;
+        }
+        return [data, expires == null || (expires as Moment).lessThan(Time.now())];
+    }
+
+    (:debug)
+    function backoffForTest() as DepartureFailure.Backoff {
+        return backoff;
+    }
+
     (:debug)
     function markRunningForTest(handle as Number) as Void {
         requestIsRunning[handle] = true;
@@ -214,6 +279,7 @@ class ChristchurchBusDataReader {
 
                     connectionProblem = false;
                     done = true;
+                    backoff.onSuccess();
 
                     Utils.log("Received data for handle: " + handle + ", " + stopId);
 
@@ -233,6 +299,7 @@ class ChristchurchBusDataReader {
         }
 
         if (!done) {
+            backoff.onFailure(responseCode, System.getTimer());
             if (DepartureFailure.isConnection(responseCode)) {
                 connectionProblem = true;
 
