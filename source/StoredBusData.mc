@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.Time;
 
 // Values in Properties and Storage survive application upgrades. Never cast
 // an unvalidated persisted object straight into a page or departure view.
@@ -101,32 +102,41 @@ class StoredBusData {
     }
 
     static function validDeparture(value as Object?) as Boolean {
+        return departureExpiry(value) != null;
+    }
+
+    // The expiry of a stored departure record that validDeparture() accepts,
+    // null for one it rejects. ValidUntil is parsed here, once: a caller that
+    // needs the expiry as well as the verdict takes it from here, not from a
+    // second parse of the text.
+    static function departureExpiry(value as Object?) as Moment? {
         if (!(value instanceof Dictionary)) {
-            return false;
+            return null;
         }
         var data = value as Dictionary;
         // An expiry that cannot be parsed would be treated as stale yet still
         // returned by an expiry-ignoring read, so reject it here.
-        if (!(data["ValidUntil"] instanceof String) ||
-            Utils.parseIsoDate(data["ValidUntil"] as String) == null) {
-            return false;
+        var expires = data["ValidUntil"] instanceof String ?
+            Utils.parseIsoDate(data["ValidUntil"] as String) : null;
+        if (expires == null) {
+            return null;
         }
         var visits = data["MonitoredStopVisit"];
         if (visits instanceof Array) {
             for (var i = 0; i < (visits as Array).size(); i++) {
                 var visit = (visits as Array)[i];
                 if (!(visit instanceof Dictionary)) {
-                    return false;
+                    return null;
                 }
                 var row = visit as Dictionary;
                 if (!(row["ExpectedDepartureTime"] instanceof String) ||
                     !(row["VehicleAtStop"] instanceof Boolean) ||
                     !(row["PublishedLineName"] instanceof String) ||
                     !(row["DestinationName"] instanceof String)) {
-                    return false;
+                    return null;
                 }
             }
-            return true;
+            return expires;
         }
         var error = data["ErrorCondition"];
         if (error instanceof Dictionary) {
@@ -135,16 +145,16 @@ class StoredBusData {
                 var detail = (error as Dictionary)[keys[i]];
                 if ("Description".equals(keys[i])) {
                     if (!(detail instanceof String)) {
-                        return false;
+                        return null;
                     }
                 } else if (!(detail instanceof Dictionary) ||
                     !((detail as Dictionary)["ErrorText"] instanceof String)) {
-                    return false;
+                    return null;
                 }
             }
-            return true;
+            return expires;
         }
-        return false;
+        return null;
     }
 
     (:nearby)
