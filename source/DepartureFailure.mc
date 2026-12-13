@@ -51,12 +51,16 @@ class DepartureFailure {
     // refresh tick (10 s) to a cap of 300 s: 10, 20, 40, 80, 160, 300, 300 ...
     // s. A failure that arrives inside a running wait comes from a request
     // that was sent before the wait began (up to three run at once) and does
-    // not grow it. The first valid response ends the wait. A transport failure
-    // (no phone, no connection, a timeout) says nothing about the key: it
-    // neither starts, extends nor ends a wait, and none is imposed for it, so
-    // a request goes out at the next tick once the link is back.
+    // not grow it. Neither does one that arrives after the wait has ended but
+    // was sent before the wait last started or grew: each request carries
+    // generation() as it was when it was sent, and only a request sent since
+    // the last change is a new attempt. The first valid response ends the
+    // wait. A transport failure (no phone, no connection, a timeout) says
+    // nothing about the key: it neither starts, extends nor ends a wait, and
+    // none is imposed for it, so a request goes out at the next tick once the
+    // link is back.
     //
-    // The state is three numbers in the reader that owns it, so it is lost
+    // The state is four numbers in the reader that owns it, so it is lost
     // when the widget is closed and reopened. Time is System.getTimer(), a
     // monotonic count of milliseconds. It wraps after about 24 days; an
     // elapsed time that is negative is treated as the end of the wait rather
@@ -73,6 +77,9 @@ class DepartureFailure {
         private var waitMs as Number = 0;
         private var failedAt as Number = 0;
         private var failureCode as Number = 0;
+        // How many times the wait has started or grown. A request records it
+        // when it is sent, see onFailure().
+        private var changes as Number = 0;
 
         // True when a request may be sent at time now (milliseconds).
         function allow(now as Number) as Boolean {
@@ -94,13 +101,24 @@ class DepartureFailure {
             return waitMs;
         }
 
+        // What a request is given when it is sent, and hands back to
+        // onFailure() with its answer.
+        function generation() as Number {
+            return changes;
+        }
+
         function onSuccess() as Void {
             waitMs = 0;
         }
 
         // Records the end of a failed request at time now (milliseconds).
-        function onFailure(responseCode as Number, now as Number) as Void {
-            if (!DepartureFailure.growsBackoff(responseCode)) {
+        // sentGeneration is generation() when that request was sent, or null
+        // when not known. A request sent before the wait last started or grew
+        // is not a new attempt, however late its answer comes, so it changes
+        // nothing.
+        function onFailure(responseCode as Number, now as Number, sentGeneration as Number?) as Void {
+            if (!DepartureFailure.growsBackoff(responseCode) ||
+                (sentGeneration != null && sentGeneration != changes)) {
                 return;
             }
             failureCode = responseCode;
@@ -113,6 +131,7 @@ class DepartureFailure {
                 return;
             }
             failedAt = now;
+            changes++;
         }
     }
 }

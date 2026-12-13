@@ -110,6 +110,7 @@ class ChristchurchBusDataReader {
             "callback" => callback,
             "stopId" => stopId,
             "handle" => handle,
+            "generation" => backoff.generation(),
         } as Dictionary<String, String or Method or Number or Boolean>);
 
         var options = {
@@ -299,7 +300,7 @@ class ChristchurchBusDataReader {
         }
 
         if (!done) {
-            backoff.onFailure(responseCode, System.getTimer());
+            backoff.onFailure(responseCode, System.getTimer(), context["generation"] as Number?);
             if (DepartureFailure.isConnection(responseCode)) {
                 connectionProblem = true;
 

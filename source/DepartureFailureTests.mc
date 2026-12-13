@@ -110,7 +110,7 @@ function testDepartureFailureClassification(logger as Logger) as Boolean {
     var at = 5000;
     Test.assertMessage(backoff.allow(at), "no wait before any failure");
     for (var i = 0; i < times.size(); i++) {
-        backoff.onFailure(i % 2 == 0 ? 503 : 429, at);
+        backoff.onFailure(i % 2 == 0 ? 503 : 429, at, backoff.generation());
         Test.assertEqualMessage(times[i], backoff.wait(), "wait after failure " + (i + 1));
         Test.assertMessage(!backoff.allow(at), "no request at once after failure " + (i + 1));
         Test.assertMessage(!backoff.allow(at + times[i] - 1), "none just before the end of wait " + (i + 1));
@@ -119,19 +119,32 @@ function testDepartureFailureClassification(logger as Logger) as Boolean {
     }
     // A failure that arrives inside a running wait belongs to a request sent
     // before it began: up to three run at once, and they must not grow it.
-    backoff.onFailure(401, at);
-    backoff.onFailure(401, at + 100);
-    backoff.onFailure(403, at + 200);
+    backoff.onFailure(401, at, backoff.generation());
+    backoff.onFailure(401, at + 100, backoff.generation());
+    backoff.onFailure(403, at + 200, backoff.generation());
     Test.assertEqualMessage(300000, backoff.wait(), "a burst of failures counts once at the cap");
     var burst = new DepartureFailure.Backoff();
-    burst.onFailure(401, 0);
-    burst.onFailure(401, 100);
-    burst.onFailure(401, 9999);
+    burst.onFailure(401, 0, burst.generation());
+    burst.onFailure(401, 100, burst.generation());
+    burst.onFailure(401, 9999, burst.generation());
     Test.assertEqualMessage(10000, burst.wait(), "a burst of three is one failure");
-    burst.onFailure(401, 10000);
+    burst.onFailure(401, 10000, burst.generation());
     Test.assertEqualMessage(20000, burst.wait(), "the next attempt grows it");
     // The clock never runs backwards; if it wraps, the wait ends at once.
     Test.assertMessage(burst.allow(-2000000000), "a negative elapsed time ends the wait");
+    // Two requests go out together. One is rejected at once and starts the
+    // wait; the other is rejected only after that wait has ended. It was sent
+    // before the wait began, so it is not a new attempt and does not grow it.
+    var late = new DepartureFailure.Backoff();
+    var together = late.generation();
+    late.onFailure(503, 1000, together);
+    late.onFailure(503, 12000, together);
+    Test.assertEqualMessage(10000, late.wait(), "a late answer to an earlier request does not grow the wait");
+    Test.assertMessage(!late.allow(10999) && late.allow(11000), "and does not move its end");
+    late.onFailure(503, 12000, late.generation());
+    Test.assertEqualMessage(20000, late.wait(), "a request sent after the wait ended grows it");
+    late.onFailure(503, 32000, null);
+    Test.assertEqualMessage(40000, late.wait(), "an answer without its generation counts as a new attempt");
     return true;
 }
 
@@ -197,7 +210,7 @@ function testTransportFailureStaysOffline(logger as Logger) as Boolean {
     var policy = new DepartureFailure.Backoff();
     var codes = [0, -1, -5, -101, -103, -104, -300, -1003, -1004];
     for (var i = 0; i < codes.size(); i++) {
-        policy.onFailure(codes[i], i * 10000);
+        policy.onFailure(codes[i], i * 10000, policy.generation());
         Test.assertEqualMessage(0, policy.wait(), "no wait for " + codes[i]);
         Test.assertMessage(policy.allow(i * 10000), "allowed after " + codes[i]);
     }
@@ -302,6 +315,35 @@ function testValidResponseIsFresh(logger as Logger) as Boolean {
         "handle" => DepartureReaderHarness.STOP,
     } as Dictionary<String, String or Method or Number or Boolean>);
     Test.assertEqualMessage(10000, reader.backoffForTest().wait(), "an unusable body changes nothing");
+    // A request is sent, then another one is rejected and starts a wait, then
+    // a valid response ends it. The first request's rejection, which arrives
+    // last, is not a new attempt and starts no wait; one for a request sent
+    // since does.
+    reader.backoffForTest().onSuccess();
+    var older = reader.backoffForTest().generation();
+    DepartureReaderHarness.failure(reader, 503, new DepartureReaderProbe());
+    Test.assertEqualMessage(10000, reader.backoffForTest().wait(), "a wait is running again");
+    reader.onReceiveData(200, body as Dictionary, {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    Test.assertEqualMessage(0, reader.backoffForTest().wait(), "reset again");
+    reader.onReceiveData(503, {"message" => "x"} as Dictionary, {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+        "generation" => older,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Test.assertEqualMessage(0, reader.backoffForTest().wait(), "a rejection of an older request starts no wait");
+    reader.onReceiveData(503, {"message" => "x"} as Dictionary, {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+        "generation" => reader.backoffForTest().generation(),
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Test.assertEqualMessage(10000, reader.backoffForTest().wait(), "a rejection of a current request does");
     return true;
 }
 
@@ -374,16 +416,16 @@ function testEveryFailedRequestCompletes(logger as Logger) as Boolean {
     // failed was sent because the wait had ended, so the next one goes out at
     // the next tick (within 10 s), and the growth carries on from where it was.
     var policy = new DepartureFailure.Backoff();
-    policy.onFailure(503, 0);
-    policy.onFailure(503, 10000);
+    policy.onFailure(503, 0, policy.generation());
+    policy.onFailure(503, 10000, policy.generation());
     Test.assertEqualMessage(20000, policy.wait(), "two rejections");
-    policy.onFailure(-104, 30000);
-    policy.onFailure(-300, 30000);
+    policy.onFailure(-104, 30000, policy.generation());
+    policy.onFailure(-300, 30000, policy.generation());
     Test.assertEqualMessage(20000, policy.wait(), "transport failures leave the wait as it was");
     Test.assertMessage(policy.allow(30000), "and the request is not held back");
-    policy.onFailure(401, 40000);
+    policy.onFailure(401, 40000, policy.generation());
     Test.assertEqualMessage(40000, policy.wait(), "the next rejection grows it from where it was");
-    policy.onFailure(-104, 50000);
+    policy.onFailure(-104, 50000, policy.generation());
     Test.assertMessage(!policy.allow(50000) && policy.allow(80000),
         "a transport failure inside a wait does not lengthen it");
     policy.onSuccess();
@@ -441,7 +483,7 @@ function testUnsentRequestCompletesWhileStillRunning(logger as Logger) as Boolea
     // A request deferred by the wait is answered the same way, so the
     // selection logic treats it as the response to a request.
     var waiting = new ChristchurchBusDataReader();
-    waiting.backoffForTest().onFailure(503, System.getTimer());
+    waiting.backoffForTest().onFailure(503, System.getTimer(), null);
     var deferred = new RunningAtCallbackProbe(waiting);
     Test.assertMessage(waiting.getBusData(DepartureReaderHarness.STOP, DepartureReaderHarness.STOP,
         deferred.method(:onData)), "a deferred request is handled");
