@@ -145,6 +145,21 @@ function testDepartureFailureClassification(logger as Logger) as Boolean {
     Test.assertEqualMessage(20000, late.wait(), "a request sent after the wait ended grows it");
     late.onFailure(503, 32000, null);
     Test.assertEqualMessage(40000, late.wait(), "an answer without its generation counts as a new attempt");
+    // Two requests go out when a wait has ended. One is answered with a valid
+    // response, which ends the wait; the other is rejected afterwards. It was
+    // sent before the wait ended, so it does not start another.
+    var ended = new DepartureFailure.Backoff();
+    ended.onFailure(503, 0, ended.generation());
+    var sentTogether = ended.generation();
+    ended.onSuccess();
+    ended.onFailure(503, 10500, sentTogether);
+    Test.assertEqualMessage(0, ended.wait(), "a rejection of a request sent before the wait ended starts none");
+    ended.onFailure(503, 11000, ended.generation());
+    Test.assertEqualMessage(10000, ended.wait(), "one for a request sent after does");
+    ended.onSuccess();
+    var idle = ended.generation();
+    ended.onSuccess();
+    Test.assertEqualMessage(idle, ended.generation(), "a valid response with no wait running changes nothing");
     return true;
 }
 
@@ -344,6 +359,22 @@ function testValidResponseIsFresh(logger as Logger) as Boolean {
         "generation" => reader.backoffForTest().generation(),
     } as Dictionary<String, String or Method or Number or Boolean>);
     Test.assertEqualMessage(10000, reader.backoffForTest().wait(), "a rejection of a current request does");
+    // Two requests go out together when that wait has ended. One is answered
+    // with departures, which ends it; the other is rejected after that.
+    var together = reader.backoffForTest().generation();
+    reader.onReceiveData(200, body as Dictionary, {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Storage.deleteValue(DepartureReaderHarness.STOP);
+    reader.onReceiveData(503, {"message" => "x"} as Dictionary, {
+        "callback" => probe.method(:onData),
+        "stopId" => DepartureReaderHarness.STOP,
+        "handle" => DepartureReaderHarness.STOP,
+        "generation" => together,
+    } as Dictionary<String, String or Method or Number or Boolean>);
+    Test.assertEqualMessage(0, reader.backoffForTest().wait(), "a rejection that follows the reset does not undo it");
     return true;
 }
 

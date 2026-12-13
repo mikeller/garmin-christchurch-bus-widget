@@ -52,10 +52,10 @@ class DepartureFailure {
     // s. A failure that arrives inside a running wait comes from a request
     // that was sent before the wait began (up to three run at once) and does
     // not grow it. Neither does one that arrives after the wait has ended but
-    // was sent before the wait last started or grew: each request carries
-    // generation() as it was when it was sent, and only a request sent since
-    // the last change is a new attempt. The first valid response ends the
-    // wait. A transport failure (no phone, no connection, a timeout) says
+    // was sent before the wait last started, grew or ended: each request
+    // carries generation() as it was when it was sent, and only a request sent
+    // since the last change is a new attempt. The first valid response ends
+    // the wait. A transport failure (no phone, no connection, a timeout) says
     // nothing about the key: it neither starts, extends nor ends a wait, and
     // none is imposed for it, so a request goes out at the next tick once the
     // link is back.
@@ -77,8 +77,8 @@ class DepartureFailure {
         private var waitMs as Number = 0;
         private var failedAt as Number = 0;
         private var failureCode as Number = 0;
-        // How many times the wait has started or grown. A request records it
-        // when it is sent, see onFailure().
+        // How many times the wait has started, grown or ended. A request
+        // records it when it is sent, see onFailure().
         private var changes as Number = 0;
 
         // True when a request may be sent at time now (milliseconds).
@@ -108,14 +108,17 @@ class DepartureFailure {
         }
 
         function onSuccess() as Void {
-            waitMs = 0;
+            if (waitMs != 0) {
+                waitMs = 0;
+                changes++;
+            }
         }
 
         // Records the end of a failed request at time now (milliseconds).
         // sentGeneration is generation() when that request was sent, or null
-        // when not known. A request sent before the wait last started or grew
-        // is not a new attempt, however late its answer comes, so it changes
-        // nothing.
+        // when not known. A request sent before the wait last started, grew or
+        // ended is not a new attempt, however late its answer comes, so it
+        // changes nothing.
         function onFailure(responseCode as Number, now as Number, sentGeneration as Number?) as Void {
             if (!DepartureFailure.growsBackoff(responseCode) ||
                 (sentGeneration != null && sentGeneration != changes)) {
