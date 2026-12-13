@@ -8,21 +8,16 @@ import Toybox.Time.Gregorian;
 class ChristchurchBusDataCache {
     static function tryGetCachedData(stopId as Number, ignoreExpiry as Boolean) as Dictionary<String, String or Array>? {
         var stored = Storage.getValue(stopId);
-        if (stored != null && !StoredBusData.validDeparture(stored)) {
-            Storage.deleteValue(stopId);
-            return null;
-        }
-        var data = stored as Dictionary<String, String or Array>?;
-        if (data != null) {
-            var expiresString = data["ValidUntil"] as String?;
-            var expires = null;
-            try {
-                expires = Utils.parseIsoDate(expiresString);
-            } catch (e) {
+        if (stored != null) {
+            // ValidUntil is parsed once, by the validation, which returns it.
+            var expires = StoredBusData.departureExpiry(stored);
+            if (expires == null) {
                 Storage.deleteValue(stopId);
                 return null;
             }
-            var isStale = expires == null || (expires as Moment).lessThan(Time.now());
+            var data = stored as Dictionary<String, String or Array>;
+            var expiresString = data["ValidUntil"] as String?;
+            var isStale = (expires as Moment).lessThan(Time.now());
             if (!isStale || ignoreExpiry) {
                 Utils.log("Cache hit (" + (isStale ? "stale, " : "") + "expiry: " + expiresString + "): " + stopId);
 
