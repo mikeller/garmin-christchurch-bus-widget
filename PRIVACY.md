@@ -23,8 +23,10 @@ Last updated: 13 December 2026
   (see below).
 
 This data stays in the widget's storage on the watch until the widget replaces
-it. The widget also clears all of its stored data when the watch storage is
-full. I have not checked what uninstalling the widget does to it.
+it. When the watch storage is full, the widget clears the downloaded departures,
+the last stop and the nearby data (position, nearby stops and stop lists) to
+make room. Your favourite stops and other settings are kept separately and are
+not cleared. I have not checked what uninstalling the widget does to it.
 
 Settings you enter are stored and synced by Garmin's apps and services, under
 Garmin's privacy policy.
