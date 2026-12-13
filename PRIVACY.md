@@ -72,7 +72,8 @@ does not cover them.
 
 - It has no accounts.
 - It has no analytics, advertising or tracking.
-- It does not share data with anyone other than the services above.
+- It does not share data with anyone other than the services above and any
+  custom address that you enter in the settings.
 - With "Show nearby stops" off, it reads no position and downloads no stop
   lists.
 
