@@ -164,9 +164,11 @@ class ChristchurchBusDataReader {
     }
 
     // The stored record of a stop, expired or not, and whether it has expired:
-    // what tryGetCachedData() answers for both of its arguments, from one read,
-    // validation and date parse instead of two. It is here and not there so
-    // that the glance does not carry it.
+    // what tryGetCachedData() answers for both of its arguments, from one read
+    // and one validation instead of two. As there, validDeparture() parses
+    // ValidUntil and the expiry is parsed again below; sharing the one parse
+    // would change validDeparture(), which the glance carries. This function
+    // is here and not there so that the glance does not carry it.
     private function readWithExpiry(stopId as Number) as [Dictionary<String, String or Array>, Boolean]? {
         var stored = Storage.getValue(stopId);
         if (stored == null) {
