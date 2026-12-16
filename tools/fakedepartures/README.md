@@ -60,7 +60,7 @@ settings for your SDK version.
 
 | Stop code | Scenario |
 | --- | --- |
-| 90100-90104 | Observed departure coverage across stops: the same services, opposite direction, short turn, and one new service among shared ones |
+| 90100-90104 | Observed departure coverage across stops: the same services, opposite direction, short turn, and one new service among shared ones. Other stop codes get HTTP 400 when `coverage` is forced with `--scenario` or `?scenario=` |
 | 90000-90009 (and other unlisted codes) | Normal, five visits, short and long destinations, `Rāpaki` and parentheses |
 | 90010 | Busy, 32 visits, approximately 43 KB |
 | 90011 | Medium, 12 visits, approximately 16 KB |

@@ -140,6 +140,10 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.fetch("/sm?stopcode=90031")[0], 401)
         self.assertEqual(self.fetch("/sm?stopcode=90042")[0], 429)
         self.assertEqual(self.fetch("/sm?stopcode=90000&scenario=bad")[0], 400)
+        # Coverage data exists only for 90100-90104: other stops get a
+        # controlled 400, not a dropped connection.
+        self.assertEqual(self.fetch("/sm?stopcode=90000&scenario=coverage")[0], 400)
+        self.assertEqual(self.fetch("/sm?stopcode=90102&scenario=coverage")[0], 200)
         self.assertEqual(self.fetch("/sm")[0], 400)
 
     def test_tile_static_and_failures(self):
@@ -151,6 +155,24 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             json.loads(self.fetch("/t/100/200.json?scenario=malformed")[1])
         self.assertEqual(self.fetch("/t/100/200.json?scenario=slow")[0], 200)
+
+    def test_forced_coverage_scenario_rejects_other_stops(self):
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), serve.make_handler(default_scenario="coverage", delay=0))
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            base = "http://127.0.0.1:%d" % server.server_port
+            with urlopen(base + "/sm?stopcode=90104") as reply:
+                self.assertEqual(reply.status, 200)
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(base + "/sm?stopcode=90000")
+            with caught.exception:
+                self.assertEqual(caught.exception.code, 400)
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
 
     def test_unlisted_path(self):
         self.assertEqual(self.fetch("/secret")[0], 404)

@@ -36,6 +36,19 @@ STOPS = {
     "90053": "http503", "90060": "nonjson", "90061": "truncated",
     "90070": "slow", "90080": "malformed",
 }
+# Observed departure coverage compares the line and the full
+# destination text of each service, not vehicle, trip or timestamp, so
+# departure times here deliberately differ between stops. Relative to
+# 90100: 90101 shows the same services, 90102 runs in the opposite
+# direction, 90103 shares a line but short-turns, and 90104 adds a
+# service not seen at 90100 among otherwise shared ones.
+COVERAGE_JOURNEYS = {
+    "90100": (("8", "City"), ("28", "Airport")),
+    "90101": (("8", "City"), ("28", "Airport")),
+    "90102": (("8", "Airport"),),
+    "90103": (("8", "City"), ("8", "Hospital")),
+    "90104": (("8", "City"), ("100", "Lyttelton")),
+}
 DESTINATIONS = (
     "Lyttelton via Moorhouse Ave and Ferry Rd",
     "Airport via Papanui Rd and Memorial Ave",
@@ -121,23 +134,10 @@ def response(scenario, stopcode, now=None):
 
     delivery = {"ValidUntil": iso(now + timedelta(minutes=2))}
     if scenario == "coverage":
-        # Observed departure coverage compares the line and the full
-        # destination text of each service, not vehicle, trip or timestamp, so
-        # departure times here deliberately differ between stops. Relative to
-        # 90100: 90101 shows the same services, 90102 runs in the opposite
-        # direction, 90103 shares a line but short-turns, and 90104 adds a
-        # service not seen at 90100 among otherwise shared ones.
-        journeys = {
-            "90100": (("8", "City"), ("28", "Airport")),
-            "90101": (("8", "City"), ("28", "Airport")),
-            "90102": (("8", "Airport"),),
-            "90103": (("8", "City"), ("8", "Hospital")),
-            "90104": (("8", "City"), ("100", "Lyttelton")),
-        }
-        if stopcode not in journeys:
+        if stopcode not in COVERAGE_JOURNEYS:
             raise ValueError("coverage scenario needs stop 90100-90104")
         visits = []
-        for index, (line, destination) in enumerate(journeys[stopcode]):
+        for index, (line, destination) in enumerate(COVERAGE_JOURNEYS[stopcode]):
             item = visit(index, stopcode, now)
             journey = item["MonitoredVehicleJourney"]
             journey["PublishedLineName"] = line
@@ -207,6 +207,10 @@ def make_handler(default_scenario=None, tiles_dir=None, delay=5.0):
                     self.send_body(400, "text/plain; charset=utf-8", b"Missing numeric stopcode")
                     return
                 chosen = override or scenario_for(stopcode, default_scenario)
+                if chosen == "coverage" and stopcode not in COVERAGE_JOURNEYS:
+                    self.send_body(400, "text/plain; charset=utf-8",
+                                   b"Coverage scenario needs stop 90100-90104")
+                    return
                 if chosen == "slow":
                     time.sleep(delay)
                 status, content_type, body = response(chosen, stopcode)
