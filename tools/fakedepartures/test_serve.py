@@ -61,6 +61,10 @@ class GeneratorTests(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 json.loads(serve.response(scenario, "90000", NOW)[2])
 
+    def test_empty_tile_has_generation_date(self):
+        self.assertEqual(json.loads(serve.empty_tile(NOW)),
+                         {"v": 1, "g": "2026-11-16", "s": []})
+
     def test_binds_to_loopback_by_default(self):
         self.assertEqual(serve.build_parser().parse_args([]).host, "127.0.0.1")
 
@@ -180,7 +184,9 @@ class HttpTests(unittest.TestCase):
         for path in ("/t/../meta.json", "/t/-/1.json", "/t/1/--2.json", "/t/1/2.json/x",
                      "/t/%2e%2e/meta.json"):
             self.assertEqual(self.fetch(path)[0], 404, path)
-        self.assertEqual(json.loads(self.fetch("/t/100/200.json?scenario=empty")[1])["s"], [])
+        empty = self.fetch("/t/100/200.json?scenario=empty")[1]
+        self.assertEqual(json.loads(empty)["s"], [])
+        assert_reader_tile(self, empty)
         self.assertEqual(self.fetch("/t/100/201.json")[0], 404)
         self.assertEqual(self.fetch("/t/100/200.json?scenario=http500")[0], 500)
         with self.assertRaises(json.JSONDecodeError):

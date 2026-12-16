@@ -166,6 +166,12 @@ def response(scenario, stopcode, now=None):
     return 200, "application/json; charset=utf-8", json_bytes(envelope(delivery, now))
 
 
+def empty_tile(now=None):
+    """A valid tile with no stops: the reader requires v, a YYYY-MM-DD g and s."""
+    now = now or datetime.now(timezone.utc)
+    return json_bytes({"v": 1, "g": now.astimezone(timezone.utc).strftime("%Y-%m-%d"), "s": []})
+
+
 def tile_response(path, tiles_dir, scenario, delay):
     """Return a tile fixture response; never resolve paths outside tiles_dir.
 
@@ -193,7 +199,7 @@ def tile_response(path, tiles_dir, scenario, delay):
     if scenario == "malformed":
         return 200, "application/json; charset=utf-8", b'{"s":['
     if scenario == "empty":
-        return 200, "application/json; charset=utf-8", b'{"v":1,"s":[]}'
+        return 200, "application/json; charset=utf-8", empty_tile()
     return 200, "application/json; charset=utf-8", target.read_bytes()
 
 

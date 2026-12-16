@@ -91,7 +91,8 @@ negative. Missing tiles return 404, including when a scenario is selected: a
 scenario replaces the answer for a tile that exists in `--tiles-dir`.
 For manual tests, add `?scenario=empty`, `?scenario=http500`,
 `?scenario=malformed` or `?scenario=slow` to a tile URL (slow uses `--delay`).
-The tile `empty` fixture has `"s":[]`; the `malformed` fixture is truncated
+The tile `empty` fixture is `{"v":1,"g":"<today, UTC>","s":[]}`, a valid tile
+with no stops; the `malformed` fixture is truncated
 JSON. For an app-driven failure scenario, use `--scenario` instead of adding
 a query to the base URL. Without `--tiles-dir`, tile endpoints are disabled.
 
