@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import sys
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -55,6 +56,9 @@ DESTINATIONS = (
     "Rāpaki (via Sumner)",
     "City", "New Brighton", "Cashmere (Hospital)",
 )
+# Tile coordinates are floor-divided E5 degrees, so Christchurch latitudes are
+# negative: the generator writes t/-4354/17263.json.
+TILE_PATH = re.compile(r"/t/-?[0-9]+/-?[0-9]+\.json")
 ROUTES = ("8", "28", "100", "3", "5", "Orbiter")
 
 
@@ -172,12 +176,10 @@ def tile_response(path, tiles_dir, scenario, delay):
         return 200, "application/json; charset=utf-8", b'{"s":['
     if scenario == "empty":
         return 200, "application/json; charset=utf-8", b'{"v":1,"s":[]}'
-    parts = path.strip("/").split("/")
     if path == "/meta.json":
         relative = Path("meta.json")
-    elif (len(parts) == 3 and parts[0] == "t" and parts[1].isdigit()
-          and parts[2].endswith(".json") and parts[2][:-5].isdigit()):
-        relative = Path(*parts)
+    elif TILE_PATH.fullmatch(path):
+        relative = Path(*path.strip("/").split("/"))
     else:
         return 404, "text/plain; charset=utf-8", b"Not found"
     target = (tiles_dir / relative).resolve()

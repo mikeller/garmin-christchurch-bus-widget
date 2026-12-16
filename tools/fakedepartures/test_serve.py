@@ -120,6 +120,9 @@ class HttpTests(unittest.TestCase):
         root = Path(self.tiles.name)
         (root / "t" / "100").mkdir(parents=True)
         (root / "t" / "100" / "200.json").write_text(TILE)
+        # Generated Christchurch tiles have a negative latitude index.
+        (root / "t" / "-4354").mkdir(parents=True)
+        (root / "t" / "-4354" / "17263.json").write_text(TILE)
         (root / "meta.json").write_text('{"v":1}')
         self.server = ThreadingHTTPServer(("127.0.0.1", 0),
                                           serve.make_handler(tiles_dir=root, delay=0))
@@ -171,6 +174,12 @@ class HttpTests(unittest.TestCase):
         for path in ("/meta.json", "/t/100/200.json"):
             self.assertEqual(self.fetch(path)[0], 200)
         assert_reader_tile(self, self.fetch("/t/100/200.json")[1])
+        self.assertEqual(self.fetch("/t/-4354/17263.json")[0], 200)
+        assert_reader_tile(self, self.fetch("/t/-4354/17263.json")[1])
+        self.assertEqual(self.fetch("/t/-4354/17264.json")[0], 404)
+        for path in ("/t/../meta.json", "/t/-/1.json", "/t/1/--2.json", "/t/1/2.json/x",
+                     "/t/%2e%2e/meta.json"):
+            self.assertEqual(self.fetch(path)[0], 404, path)
         self.assertEqual(json.loads(self.fetch("/t/100/200.json?scenario=empty")[1])["s"], [])
         self.assertEqual(self.fetch("/t/100/201.json")[0], 404)
         self.assertEqual(self.fetch("/t/100/200.json?scenario=http500")[0], 500)
