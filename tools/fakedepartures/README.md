@@ -86,7 +86,9 @@ scenario until `ValidUntil` expires or the app's cache is cleared.
 With `--tiles-dir /path/to/generated/tiles`, the same server serves files
 from that directory at `/t/<ty>/<tx>.json` and `/meta.json`. Set
 `customTilesUrl` to `http://127.0.0.1:8765` for a nearby-feature build:
-that reader appends `/t/<ty>/<tx>.json` to its base. Missing tiles return 404.
+that reader appends `/t/<ty>/<tx>.json` to its base. Either coordinate can be
+negative. Missing tiles return 404, including when a scenario is selected: a
+scenario replaces the answer for a tile that exists in `--tiles-dir`.
 For manual tests, add `?scenario=empty`, `?scenario=http500`,
 `?scenario=malformed` or `?scenario=slow` to a tile URL (slow uses `--delay`).
 The tile `empty` fixture has `"s":[]`; the `malformed` fixture is truncated

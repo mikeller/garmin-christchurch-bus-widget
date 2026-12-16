@@ -167,15 +167,11 @@ def response(scenario, stopcode, now=None):
 
 
 def tile_response(path, tiles_dir, scenario, delay):
-    """Return a tile fixture response; never resolve paths outside tiles_dir."""
-    if scenario == "slow":
-        time.sleep(delay)
-    if scenario == "http500":
-        return 500, "text/plain; charset=utf-8", b"Fixture tile error"
-    if scenario == "malformed":
-        return 200, "application/json; charset=utf-8", b'{"s":['
-    if scenario == "empty":
-        return 200, "application/json; charset=utf-8", b'{"v":1,"s":[]}'
+    """Return a tile fixture response; never resolve paths outside tiles_dir.
+
+    The path and file are checked first, so a missing tile is a 404 under any
+    scenario. A scenario then replaces the answer for an existing tile only.
+    """
     if path == "/meta.json":
         relative = Path("meta.json")
     elif TILE_PATH.fullmatch(path):
@@ -190,6 +186,14 @@ def tile_response(path, tiles_dir, scenario, delay):
         return 404, "text/plain; charset=utf-8", b"Not found"
     if not target.is_file():
         return 404, "text/plain; charset=utf-8", b"Not found"
+    if scenario == "slow":
+        time.sleep(delay)
+    if scenario == "http500":
+        return 500, "text/plain; charset=utf-8", b"Fixture tile error"
+    if scenario == "malformed":
+        return 200, "application/json; charset=utf-8", b'{"s":['
+    if scenario == "empty":
+        return 200, "application/json; charset=utf-8", b'{"v":1,"s":[]}'
     return 200, "application/json; charset=utf-8", target.read_bytes()
 
 

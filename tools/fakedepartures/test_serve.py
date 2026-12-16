@@ -186,6 +186,30 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             json.loads(self.fetch("/t/100/200.json?scenario=malformed")[1])
         self.assertEqual(self.fetch("/t/100/200.json?scenario=slow")[0], 200)
+        # A missing tile stays 404 whichever scenario is selected.
+        for scenario in ("empty", "malformed", "http500", "slow"):
+            self.assertEqual(self.fetch("/t/100/201.json?scenario=" + scenario)[0], 404, scenario)
+            self.assertEqual(self.fetch("/t/-9/9.json?scenario=" + scenario)[0], 404, scenario)
+
+    def test_forced_scenario_keeps_missing_tiles_404(self):
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            serve.make_handler(default_scenario="http500", tiles_dir=Path(self.tiles.name), delay=0))
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            base = "http://127.0.0.1:%d" % server.server_port
+            for path, code in (("/t/100/200.json", 500), ("/t/100/201.json", 404)):
+                try:
+                    urlopen(base + path)
+                    self.fail("expected an HTTP error")
+                except HTTPError as error:
+                    with error:
+                        self.assertEqual(error.code, code, path)
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
 
     def test_forced_coverage_scenario_rejects_other_stops(self):
         server = ThreadingHTTPServer(
