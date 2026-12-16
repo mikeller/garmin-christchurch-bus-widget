@@ -93,12 +93,33 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse(keys("90104") <= near, "new line among shared departures")
 
 
+# A minimal tile in the shape tools/stoptiles generates, which the widget's
+# ChristchurchBusTileReader.validTile() accepts: version 1, a YYYY-MM-DD
+# generation date and rows of [code 1000-99999, latE5, lonE5, name].
+TILE = '{"v":1,"g":"2026-11-12","s":[[2107,-4353100,17263700,"Synthetic Stop One"]]}'
+
+
+def assert_reader_tile(test, body):
+    """Check the fields validTile() requires, so a served tile is consumable."""
+    tile = json.loads(body)
+    test.assertEqual(tile["v"], 1)
+    test.assertRegex(tile["g"], r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    test.assertIsInstance(tile["s"], list)
+    previous = 0
+    for code, lat, lon, name in tile["s"]:
+        test.assertTrue(1000 <= code <= 99999 and code > previous)
+        previous = code
+        test.assertIsInstance(lat, int)
+        test.assertIsInstance(lon, int)
+        test.assertIsInstance(name, str)
+
+
 class HttpTests(unittest.TestCase):
     def setUp(self):
         self.tiles = tempfile.TemporaryDirectory()
         root = Path(self.tiles.name)
         (root / "t" / "100").mkdir(parents=True)
-        (root / "t" / "100" / "200.json").write_text('{"v":1,"s":[[1,2,3,"Stop"]]}')
+        (root / "t" / "100" / "200.json").write_text(TILE)
         (root / "meta.json").write_text('{"v":1}')
         self.server = ThreadingHTTPServer(("127.0.0.1", 0),
                                           serve.make_handler(tiles_dir=root, delay=0))
@@ -149,6 +170,7 @@ class HttpTests(unittest.TestCase):
     def test_tile_static_and_failures(self):
         for path in ("/meta.json", "/t/100/200.json"):
             self.assertEqual(self.fetch(path)[0], 200)
+        assert_reader_tile(self, self.fetch("/t/100/200.json")[1])
         self.assertEqual(json.loads(self.fetch("/t/100/200.json?scenario=empty")[1])["s"], [])
         self.assertEqual(self.fetch("/t/100/201.json")[0], 404)
         self.assertEqual(self.fetch("/t/100/200.json?scenario=http500")[0], 500)
