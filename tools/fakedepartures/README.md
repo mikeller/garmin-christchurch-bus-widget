@@ -12,6 +12,31 @@ Use it to provoke the widget's error, size and slow-response paths and its
 back-off on demand, and to get repeatable departure data for screenshots,
 without calling the real service.
 
+## Before you point a build at it
+
+The widget sends its packaged `Ocp-Apim-Subscription-Key` header to whichever
+`customUrl` is set, exactly as it does to the real service. The server ignores
+the header and never logs it, but that does not stop a build that contains a
+real key from putting the key on the wire to this server. Use a build with an
+empty key (`bash tools/monkeyc-tests/bootstrap.sh --provision-empty-secrets`
+creates the empty local file). The loopback default keeps the request on the
+local host; a non-loopback `--host` extends it to the network path.
+
+Use a separate, disposable simulator profile, because fixture data outlives
+the server:
+
+- Departures are cached by stop code only, so a fixture response stays in the
+  cache after you switch `customUrl` back to the real service. It can be shown
+  as fresh until it expires, or as stale if a live request fails.
+- A fixture response with visits can fill in the saved display name of a stop
+  that has none. A later live response does not replace it, and clearing the
+  departure cache does not undo it. Reset the name, or restore the original
+  settings.
+
+Switching `customUrl` back, or stopping the server, does not clear either.
+Reopen the widget after changing the URL, and reset the simulator profile or
+its storage and settings.
+
 ## Run with the Connect IQ simulator
 
 ```sh
